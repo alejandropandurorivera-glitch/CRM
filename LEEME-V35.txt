@@ -1,0 +1,8 @@
+DARKISISTEMA V35 — SPARK
+
+Incluye los cambios V34 con operaciones Firestore sin Cloud Functions.
+No requiere tarjeta ni activar facturación.
+
+Publica firestore.rules y los archivos incluidos. Sigue ACTIVAR-V35.md.
+No borres datos del navegador, no recaptures movimientos pendientes.
+Ana Rosa usa Google y permiso de supervisión autorizado por Administrador.

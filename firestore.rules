@@ -16,6 +16,8 @@ service cloud.firestore {
         && permission().get('role', '') == role;
     }
     function isAdmin() { return hasRole('admin'); }
+    function isSupervisor() { return hasRole('supervisor'); }
+    function routeObserver() { return isRoute() || isSupervisor(); }
     function isRoute() { return isAdmin() || hasRole('route'); }
     function isSocio(profileId) {
       return isAdmin() || (hasRole('socio') && permission().get('profileId', '') == profileId);
@@ -23,9 +25,9 @@ service cloud.firestore {
     function validGrant() {
       let d = request.resource.data;
       return d.keys().hasAll(['role', 'profileId', 'enabled'])
-        && d.role in ['admin', 'route', 'socio']
+        && d.role in ['admin', 'route', 'socio', 'supervisor']
         && d.enabled is bool
-        && ((d.role in ['admin', 'route'] && d.profileId == '')
+        && ((d.role in ['admin', 'route', 'supervisor'] && d.profileId == '')
           || (d.role == 'socio' && d.profileId in ['tania', 'sofia', 'juan-pablo', 'sammy', 'samantha']));
     }
     function envelope(id) {
@@ -41,7 +43,7 @@ service cloud.firestore {
     function clockUser() {
       return signedIn() && request.auth.token.firebase.sign_in_provider == 'anonymous';
     }
-    function sharedSalesReader() { return isRoute() || clockUser() || hasRole('socio'); }
+    function sharedSalesReader() { return routeObserver() || clockUser() || hasRole('socio'); }
     function canReadContribution() { return sharedSalesReader(); }
     function clockClient(id) {
       let d = request.resource.data.data;
@@ -100,7 +102,7 @@ service cloud.firestore {
         && getAfter(/databases/$(database)/documents/accessRoles/$(request.auth.uid)).data.enabled == true);
     }
     match /accessRoles/{uid} {
-      allow get: if (googleUser() && isOwner(uid)) || isAdmin();
+      allow get: if isOwner(uid) || isAdmin();
       allow list: if isAdmin();
       allow create, update: if isAdmin() && uid != request.auth.uid && validGrant();
       allow create, update: if invitedAdmin(uid) && validGrant();
@@ -113,11 +115,11 @@ service cloud.firestore {
         && request.resource.data.uid == uid
         && request.resource.data.email == request.auth.token.email
         && request.resource.data.name is string
-        && request.resource.data.desiredRole in ['admin','route','socio'];
+        && request.resource.data.desiredRole in ['admin','route','socio','supervisor'];
       allow delete: if isAdmin();
     }
     match /routeSchedules/{id} {
-      allow read: if isRoute();
+      allow read: if routeObserver();
       allow create, update: if isRoute() && envelope(id) && id == 'gdl'
         && request.resource.data.data.lastRouteDate is string
         && request.resource.data.data.lastRouteDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
@@ -136,7 +138,7 @@ service cloud.firestore {
       allow delete: if isRoute();
     }
     match /routeReceipts/{id} {
-      allow read: if isRoute();
+      allow read: if routeObserver();
       allow create: if isRoute() && envelope(id)
         && request.resource.data.data.amount is number && request.resource.data.data.amount > 0
         && request.resource.data.data.date is string
@@ -149,7 +151,7 @@ service cloud.firestore {
       allow delete: if isAdmin();
     }
     match /routeExpenses/{id} {
-      allow read: if isRoute();
+      allow read: if routeObserver();
       allow create, update: if isRoute() && envelope(id)
         && request.resource.data.data.amount is number && request.resource.data.data.amount > 0
         && request.resource.data.data.date is string && request.resource.data.data.concept is string;
@@ -263,7 +265,7 @@ service cloud.firestore {
     function fixedSalary(d) { return d.get('salaryMode','') == 'weekly-fixed'; }
     function validFixedSalary(d) {
       return d.employeeName.lower().matches('^tania( .*)?$') && d.rate == 0
-        && d.weeklyAmount == 1050 && d.get('grossAmount',d.amount) == 1050
+        && d.weeklyAmount == 1050 && d.get('grossAmount',d.amount) - d.get('holidayCents',0) / 100 == 1050
         && d.salaryWeekStart is int && d.salaryWeekStart >= 1794204000000
         && (d.salaryWeekStart - 1794204000000) % 604800000 == 0
         && d.salaryWeekEnd == d.salaryWeekStart + 604800000
@@ -277,7 +279,7 @@ service cloud.firestore {
         && getAfter(/databases/$(database)/documents/payrollWeeklyClaims/$(d.salaryWeekKey)).data.data.requestId == d.requestId);
     }
     match /payrollWeeklyClaims/{id} {
-      allow get: if signedIn();
+      allow get: if signedIn() && !isSupervisor();
       allow list: if isAdmin();
       allow create: if signedIn()
         && (isAdmin() || request.resource.data.ownerUid == request.auth.uid)
@@ -292,6 +294,7 @@ service cloud.firestore {
       let d = request.resource.data.data;
       return createsOwnRecord() && id == request.auth.uid + '__' + d.id
         && d.ownerUid == request.auth.uid && d.status == 'pending'
+        && d.get('holidayCents',0) == 0 && d.get('holidays',[]).size() == 0 && d.get('kind','') != 'holiday-supplement'
         && d.employeeId is string && d.employeeName is string
         && (fixedSalary(d) ? validFixedSalary(d) : d.rate == 50) && d.totalSeconds is int && d.totalSeconds > 0 && d.totalMinutes is number && d.totalMinutes > 0
         && d.amount is number && d.amount >= 0
@@ -305,7 +308,8 @@ service cloud.firestore {
     match /payrollRequests/{id} {
       allow get: if isAdmin() || ownsRecord() || (signedIn() && id.matches('^' + request.auth.uid + '__.*'));
       allow list: if isAdmin() || ownsRecord();
-      allow create: if validPayrollRequest(id);
+      allow create: if validPayrollRequest(id) || adminHolidayRequest(id);
+      allow update: if adminHolidayRequest(id);
       allow update: if samePayrollSelection() && resource.data.data.status == 'pending'
         && ((isAdmin() && request.resource.data.data.status in ['paid','cancelled'])
           || (ownsRecord() && (request.resource.data.data.status == 'cancelled'
@@ -333,6 +337,8 @@ service cloud.firestore {
         && d.employeeId == r.data.employeeId && d.employeeName == r.data.employeeName
         && d.totalSeconds == r.data.totalSeconds && d.totalMinutes == r.data.totalMinutes
         && d.rate == r.data.rate && d.amount == r.data.amount
+        && d.get('holidayCents',0) == r.data.get('holidayCents',0) && d.get('holidays',[]) == r.data.get('holidays',[])
+        && d.get('kind','') == r.data.get('kind','') && d.get('parentRequestId','') == r.data.get('parentRequestId','')
         && d.get('salaryMode','') == r.data.get('salaryMode','')
         && d.get('salaryWeekKey','') == r.data.get('salaryWeekKey','')
         && weeklyPaymentProof(d)
@@ -361,7 +367,9 @@ service cloud.firestore {
     }
     function ownPaymentProof(d) {
       // Bounded to Firestore's ten reads per write. Larger selections are settled by Admin.
-      return d.allocations.size() + d.get('deductions',[]).size() + d.get('returns',[]).size() + (fixedSalary(d) ? 1 : 0) <= 8
+      return d.allocations.size() + d.get('deductions',[]).size() + d.get('returns',[]).size() + (fixedSalary(d) ? 1 : 0) + d.get('holidays',[]).size()*2 <= 8
+        && d.get('holidays',[]).size() <= 4
+        && holidayPaymentProof(d,0) && holidayPaymentProof(d,1) && holidayPaymentProof(d,2) && holidayPaymentProof(d,3)
         && paymentShiftProof(d,0)
         && paymentShiftProof(d,1)
         && paymentShiftProof(d,2)
@@ -410,7 +418,7 @@ service cloud.firestore {
     }
     match /payrollClaims/{id} {
       // Exact shift lookups survive recovery of a device identity; broad enumeration stays private.
-      allow get: if signedIn();
+      allow get: if signedIn() && !isSupervisor();
       allow list: if isAdmin();
       allow create, update: if request.resource.data.data.id == id
         && request.resource.data.data.paidSeconds is int && request.resource.data.data.paidSeconds >= 0
@@ -736,6 +744,169 @@ service cloud.firestore {
         && request.resource.data.data.creditCents == get(/databases/$(database)/documents/employeeReturns/$(id)).data.data.creditCents
         && getAfter(/databases/$(database)/documents/payrollPayments/$(request.resource.data.data.requestId)).data.ownerUid == request.resource.data.ownerUid;
       allow update, delete: if false;
+    }
+
+    function adminHolidayRequest(id) {
+      let d=request.resource.data.data;
+      let g=getAfter(/databases/$(database)/documents/payrollHolidayGrants/$(d.holidayLastGrantId)).data;
+      return isAdmin() && request.resource.data.ownerUid == d.ownerUid && id == d.ownerUid+'__'+d.id
+        && d.status == 'pending' && g.ownerUid == d.ownerUid && g.data.targetRequestId == d.id && g.data.employeeId == d.employeeId
+        && !exists(/databases/$(database)/documents/payrollHolidayGrants/$(d.holidayLastGrantId))
+        && (d.get('kind','') == 'holiday-supplement' ?
+          (!exists(/databases/$(database)/documents/payrollRequests/$(id)) && d.id == 'extra_'+g.data.id
+            && exists(/databases/$(database)/documents/payrollPayments/$(d.parentRequestId))
+            && get(/databases/$(database)/documents/payrollPayments/$(d.parentRequestId)).data.ownerUid == d.ownerUid
+            && d.holidayCents == g.data.amountCents && d.holidays == [g.data] && d.amount == g.data.amountCents / 100
+            && d.grossAmount == d.amount && d.totalSeconds == 0 && d.totalMinutes == 0 && d.allocations == []
+            && d.deductions == [] && d.returns == [] && d.rate == 0) :
+          (resource.data.data.status == 'pending' && !exists(/databases/$(database)/documents/payrollPayments/$(d.id))
+            && d.diff(resource.data.data).affectedKeys().hasOnly(['baseAmountCents','baseGrossAmountCents','amount','grossAmount','holidays','holidayCents','holidayLastGrantId','updatedAt'])
+            && d.amount == (math.round(resource.data.data.amount*100)+g.data.amountCents) / 100
+            && d.grossAmount == (math.round(resource.data.data.get('grossAmount',resource.data.data.amount)*100)+g.data.amountCents) / 100
+            && d.holidayCents == resource.data.data.get('holidayCents',0)+g.data.amountCents
+            && d.holidays == resource.data.data.get('holidays',[]).concat([g.data])));
+    }
+    function holidayPaymentProof(d,i) {
+      return i >= d.get('holidays',[]).size() ||
+        (getAfter(/databases/$(database)/documents/payrollHolidayClaims/$(d.holidays[i].id)).data.ownerUid == d.ownerUid
+          && getAfter(/databases/$(database)/documents/payrollHolidayClaims/$(d.holidays[i].id)).data.data.requestId == d.id);
+    }
+    match /payrollHolidayGrants/{id} {
+      allow read: if isAdmin() || ownsRecord();
+      allow create: if isAdmin() && request.resource.data.data.id == id
+        && request.resource.data.data.amountCents is int && request.resource.data.data.amountCents > 0
+        && request.resource.data.data.amountCents <= 10000000
+        && request.resource.data.data.createdBy == request.auth.uid
+        && getAfter(/databases/$(database)/documents/payrollRequests/$(request.resource.data.ownerUid+'__'+request.resource.data.data.targetRequestId)).data.data.holidayLastGrantId == id;
+      allow update, delete: if false;
+    }
+    match /payrollHolidayClaims/{id} {
+      allow get: if isAdmin() || ownsRecord() || (signedIn() && get(/databases/$(database)/documents/payrollHolidayGrants/$(id)).data.ownerUid == request.auth.uid);
+      allow list: if isAdmin() || ownsRecord();
+      allow create: if (isAdmin() || isOwner(request.resource.data.ownerUid))
+        && request.resource.data.data.id == id
+        && request.resource.data.ownerUid == get(/databases/$(database)/documents/payrollHolidayGrants/$(id)).data.ownerUid
+        && request.resource.data.data.requestId == get(/databases/$(database)/documents/payrollHolidayGrants/$(id)).data.data.targetRequestId
+        && request.resource.data.data.amountCents == get(/databases/$(database)/documents/payrollHolidayGrants/$(id)).data.data.amountCents
+        && getAfter(/databases/$(database)/documents/payrollPayments/$(request.resource.data.data.requestId)).data.ownerUid == request.resource.data.ownerUid;
+      allow update, delete: if false;
+    }
+    match /dailyRoutePlans/{id} {
+      allow read: if routeObserver();
+      allow create, update: if (isAdmin() || isSupervisor()) && request.resource.data.data.id == id
+        && request.resource.data.data.date == id && request.resource.data.data.city in ['all','tepa','gdl']
+        && request.resource.data.data.clientIds is list && request.resource.data.data.clientIds.size() <= 200
+        && request.resource.data.data.clientIds.toSet().size() == request.resource.data.data.clientIds.size()
+        && request.resource.data.data.targetClients is int && request.resource.data.data.targetClients >= 0 && request.resource.data.data.targetClients <= 1000
+        && request.resource.data.data.newClientTarget is int && request.resource.data.data.newClientTarget >= 0 && request.resource.data.data.newClientTarget <= 1000
+        && request.resource.data.data.notes is string && request.resource.data.data.notes.size() <= 3000
+        && request.resource.data.data.clientNotes is map && request.resource.data.data.clientNotes.size() <= 200
+        && request.resource.data.data.revision == (exists(/databases/$(database)/documents/dailyRoutePlans/$(id)) ? resource.data.data.revision+1 : 1)
+        && request.resource.data.data.updatedBy == request.auth.uid;
+      allow delete: if false;
+    }
+    match /supervisionAudit/{id} {
+      allow read: if isAdmin() || isSupervisor();
+      allow create: if (isAdmin() || isSupervisor()) && request.resource.data.actorUid == request.auth.uid && request.resource.data.action == 'savePlan'
+        && request.resource.data.after == getAfter(/databases/$(database)/documents/dailyRoutePlans/$(request.resource.data.target)).data.data;
+      allow update,delete: if false;
+    }
+    function warehouseBefore() { return exists(/databases/$(database)/documents/warehouseAccounts/main) ? get(/databases/$(database)/documents/warehouseAccounts/main).data.data : {'balanceCents':0,'version':0,'initialized':false}; }
+    function warehouseMove(id) {
+      let d=request.resource.data.data;
+      let b=warehouseBefore();
+      let a=getAfter(/databases/$(database)/documents/warehouseAccounts/main).data.data;
+      return d.id == id && request.resource.data.ownerUid == request.auth.uid && d.createdBy == request.auth.uid
+        && d.date is string && d.concept is string && d.concept.size() > 0 && d.concept.size() <= 300
+        && d.reason is string && d.reason.size() <= 600
+        && d.beforeCents == b.balanceCents && d.afterCents == d.beforeCents+d.deltaCents && d.afterCents >= 0
+        && d.deltaCents is int && d.amountCents is int && d.afterCents <= 100000000
+        && a.balanceCents == d.afterCents && a.version == b.version+1 && a.lastMovementId == id && a.initialized == true
+        && ((d.kind == 'opening' && !b.initialized && d.deltaCents >= 0 && d.amountCents == d.deltaCents)
+          || (b.initialized && ((d.kind == 'charge' && d.deltaCents > 0 && d.amountCents == d.deltaCents)
+            || (d.kind == 'payment' && d.deltaCents < 0 && d.amountCents == -d.deltaCents)
+            || (d.kind == 'adjustment' && d.deltaCents != 0 && d.amountCents == d.deltaCents && d.reason.size() > 0))));
+    }
+    match /warehouseLedger/{id} {
+      allow read: if isAdmin() || isSupervisor();
+      allow create: if (isAdmin() || isSupervisor()) && warehouseMove(id);
+      allow update, delete: if false;
+    }
+    match /warehouseAccounts/{id} {
+      allow read: if id == 'main' && (isAdmin() || isSupervisor());
+      allow create, update: if id == 'main' && (isAdmin() || isSupervisor())
+        && !exists(/databases/$(database)/documents/warehouseLedger/$(request.resource.data.data.lastMovementId))
+        && getAfter(/databases/$(database)/documents/warehouseLedger/$(request.resource.data.data.lastMovementId)).data.data.afterCents == request.resource.data.data.balanceCents
+        && getAfter(/databases/$(database)/documents/warehouseLedger/$(request.resource.data.data.lastMovementId)).data.data.beforeCents == warehouseBefore().balanceCents
+        && request.resource.data.data.version == warehouseBefore().version+1;
+      allow delete: if false;
+    }
+    function tradeAllocation(d,i) {
+      return i >= d.allocations.size() || (d.allocations[i].noteId == d.noteIds[i]
+        && d.allocations[i].cents is int && d.allocations[i].cents > 0
+        && (isAdmin() || (d.noteIds.size() == 1 && getAfter(/databases/$(database)/documents/tradeNoteBalances/$(d.clientId+'__'+d.allocations[i].noteId)).data.eventId == d.id))
+        && d.allocations[i].darkisCents is int && d.allocations[i].darkisCents >= 0 && d.allocations[i].darkisCents <= d.allocations[i].cents);
+    }
+    function tradeCents(d,i) { return i < d.allocations.size() ? d.allocations[i].cents : 0; }
+    function validTradePayment(d) {
+      return d.method in ['cash','deposit','transfer'] && d.allocations is list && d.allocations.size() == d.noteIds.size() && d.allocations.size() == 1
+        && tradeAllocation(d,0)
+        && d.amountCents == tradeCents(d,0);
+    }
+    match /tradeEvents/{id} {
+      allow read: if routeObserver();
+      allow create: if isRoute() && envelope(id) && request.resource.data.data.actorUid == request.auth.uid
+        && request.resource.data.data.type in ['invoice','payment','complement']
+        && (isAdmin() || request.resource.data.data.type == 'payment')
+        && request.resource.data.data.clientId is string && exists(/databases/$(database)/documents/routeClients/$(request.resource.data.data.clientId))
+        && request.resource.data.data.noteIds is list && request.resource.data.data.noteIds.size() > 0 && request.resource.data.data.noteIds.size() <= 100
+        && request.resource.data.data.noteIds.toSet().size() == request.resource.data.data.noteIds.size()
+        && request.resource.data.data.amountCents is int && request.resource.data.data.amountCents >= 0 && request.resource.data.data.amountCents <= 100000000
+        && (isAdmin() || request.resource.data.data.type != 'payment' || validTradePayment(request.resource.data.data))
+        && getAfter(/databases/$(database)/documents/_tradeLocks/$(request.resource.data.data.clientId)).data.lastEvent == id;
+      allow update, delete: if false;
+    }
+    function tradeSource(d) {
+      let c=get(/databases/$(database)/documents/routeClients/$(d.clientId)).data.data;
+      return d.source == 'contribution' ? get(/databases/$(database)/documents/routeContributions/$(d.noteId)).data.data :
+        d.source == 'visits' ? c.visits[d.sourceIndex] : c.sales[d.sourceIndex];
+    }
+    function minVal(a,b) { return a < b ? a : b; }
+    function maxVal(a,b) { return a > b ? a : b; }
+    function validDarkisBalance(d,a,t,total,initial,priorDarkis,priorPaid) {
+      let darkis=t.get('darkisChargeCents',total);
+      let due=maxVal(0,darkis-minVal(darkis,math.round(initial*darkis / total)+priorDarkis));
+      let expected=minVal(a.cents,minVal(due,a.cents == total-initial-priorPaid ? due : math.round(a.cents*darkis / total)));
+      return total > 0 && d.darkisPaidCents is int && d.darkisPaidCents == priorDarkis+a.darkisCents && a.darkisCents == expected;
+    }
+    function validTradeBalance(id) {
+      let d=request.resource.data;
+      let e=getAfter(/databases/$(database)/documents/tradeEvents/$(d.eventId)).data;
+      let a=e.data.allocations[d.allocationIndex];
+      let n=tradeSource(d);
+      let t=n.get('trade',{});
+      let total=t.get('chargeCents',t.get('totalCents',math.round(n.get('total',0)*100)));
+      let initial=t.get('receivedCents',t.get('paidCents',0));
+      let prior=exists(/databases/$(database)/documents/tradeNoteBalances/$(id)) ? resource.data.paidCents : 0;
+      return id == d.clientId+'__'+d.noteId && d.source in ['visits','sales','contribution'] && d.sourceIndex is int && d.sourceIndex >= 0
+        && n.id == d.noteId && (d.source != 'contribution' || n.customerId == d.clientId)
+        && e.ownerUid == request.auth.uid && e.data.type == 'payment' && e.data.clientId == d.clientId
+        && !exists(/databases/$(database)/documents/tradeEvents/$(d.eventId))
+        && a.noteId == d.noteId && d.paidCents is int && d.paidCents == prior+a.cents
+        && d.paidCents > 0 && d.paidCents <= total-initial
+        && validDarkisBalance(d,a,t,total,initial,exists(/databases/$(database)/documents/tradeNoteBalances/$(id)) ? resource.data.darkisPaidCents : 0,prior);
+    }
+    match /tradeNoteBalances/{id} {
+      allow read: if isRoute();
+      allow create, update: if isRoute() && (isAdmin() || validTradeBalance(id));
+      allow delete: if false;
+    }
+    match /_tradeLocks/{id} {
+      allow read: if isRoute();
+      allow create, update: if isRoute() && !exists(/databases/$(database)/documents/tradeEvents/$(request.resource.data.lastEvent))
+        && getAfter(/databases/$(database)/documents/tradeEvents/$(request.resource.data.lastEvent)).data.data.clientId == id
+        && getAfter(/databases/$(database)/documents/tradeEvents/$(request.resource.data.lastEvent)).data.ownerUid == request.auth.uid;
+      allow delete: if false;
     }
     match /{document=**} { allow read, write: if false; }
   }

@@ -1,7 +1,7 @@
 /* Precios con fecha de vigencia; los importes reales y las equivalencias no se mezclan. */
 (() => {
   'use strict';
-  const EFFECTIVE='2026-11-02', VERSION=32, FT_EFFECTIVE='2026-11-11';
+  const EFFECTIVE='2026-11-02', VERSION=34, FT_EFFECTIVE='2026-11-11', COOKIE_EFFECTIVE='2026-11-18';
   const standard=['Clásicos','Red velvet','Oreo',"M&M's",'Intenso'];
   const minis=['Mini clásico','Mini red velvet','Mini Oreo',"Mini M&M's",'Mini intenso'];
   const norm=value=>String(value||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[’']/g,'').replace(/\s+/g,' ').trim();
@@ -29,7 +29,7 @@
     if(validPrice(override))return round(override);
     if(protein)return 35;
     if(mini)return 15;
-    if(cookie)return round(validPrice(client?.cookiePrice)?client.cookiePrice:validPrice(fallback)?fallback:23);
+    if(cookie)return round(validPrice(client?.cookiePrice)?client.cookiePrice:day>=COOKIE_EFFECTIVE?25:validPrice(fallback)?fallback:23);
     const ftSale=isFT(client)?[...(client?.sales||[])].filter(s=>Number(s.paid)>0&&!s.items?.some(i=>isMini(i.product)||isCookie(i.product))).sort((a,b)=>String(b.date||b.createdAt||'').localeCompare(String(a.date||a.createdAt||''))).find(s=>validPrice(s.unitPrice??Number(s.total)/Number(s.paid))):null;
     const legacy=[client?.browniePrice,client?.unitPrice,client?.price,ftSale?.unitPrice,ftSale?Number(ftSale.total)/Number(ftSale.paid):null,fallback].find(validPrice);
     if((isFT(client)&&day<FT_EFFECTIVE)||day<EFFECTIVE)return round(legacy??23);
@@ -40,13 +40,14 @@
     const parse=value=>value==null||value===''?null:validPrice(value)?round(value):(()=>{throw Error('Captura un precio mayor a cero y hasta $10,000.');})();
     const previous=entryFor(client,effectiveFrom),classicDarkisPrice=input.classicDarkisPrice===undefined?previous?.classicDarkisPrice??null:parse(input.classicDarkisPrice),miniDarkisPrice=input.miniDarkisPrice===undefined?previous?.miniDarkisPrice??null:parse(input.miniDarkisPrice);
     const classicPrice=parse(input.classicPrice),miniPrice=parse(input.miniPrice),reason=String(input.reason||'Precio por cliente').trim().slice(0,240);
-    const updatedAt=new Date().toISOString(),entry={effectiveFrom,classicPrice,miniPrice,classicDarkisPrice,miniDarkisPrice,reason,updatedAt};
+    const dated=key=>input[key]===undefined?previous?.[key]??null:parse(input[key]);
+    const updatedAt=new Date().toISOString(),entry={effectiveFrom,classicPrice,miniPrice,classicDarkisPrice,miniDarkisPrice,cookiePrice:dated('cookiePrice'),cookieDarkisPrice:dated('cookieDarkisPrice'),proteinPrice:dated('proteinPrice'),proteinDarkisPrice:dated('proteinDarkisPrice'),reason,updatedAt};
     const history=[...(client.priceHistory||[])];
     return {...client,priceHistory:[...history,entry].sort((a,b)=>a.effectiveFrom.localeCompare(b.effectiveFrom)),pricingUpdatedAt:updatedAt,updatedAt};
   }
   function darkisPriceFor(client,product,date,fallback){
     const day=dateMX(date)||dateMX(),h=entryFor(client,day);
-    const override=isProtein(product)?h?.proteinDarkisPrice:isMini(product)?h?.miniDarkisPrice:isFT(client)&&day>=FT_EFFECTIVE&&h?.effectiveFrom<FT_EFFECTIVE?null:h?.classicDarkisPrice;
+    const override=isProtein(product)?h?.proteinDarkisPrice:isMini(product)?h?.miniDarkisPrice:isCookie(product)?h?.cookieDarkisPrice:isFT(client)&&day>=FT_EFFECTIVE&&h?.effectiveFrom<FT_EFFECTIVE?null:h?.classicDarkisPrice;
     if(validPrice(override))return round(override);
     if(isProtein(product))return 31;
     if(isMini(product))return 12;
@@ -67,6 +68,7 @@
     return {items:lines,total,publicTotal:total,darkisIncome,margin:round(total-darkisIncome),paid:lines.reduce((n,x)=>n+x.qty,0),brownieEquivalents:lines.reduce((n,x)=>n+equivalent(x.product,x.qty),0)};
   }
   function repriceContribution(sale,client={}){
+    if(sale.trade)return sale; // El libro de crédito conserva los precios y cobros confirmados.
     const day=dateMX(sale.date||sale.createdAt);if(!day||day<EFFECTIVE||sale.saleClass==='Cortesía'||sale.pendingDuplicate||sale.unconfirmed||sale.pendingConsignment)return sale;
     const person={...client,name:client.name||sale.customerName||sale.route};
     const paid=Number(sale.paid)||0;if(!(paid>0))return sale;
@@ -81,6 +83,7 @@
     return {...sale,items:explicit?quoted.items:sale.items,total:quoted.total,publicTotal:quoted.publicTotal,darkisIncome:quoted.darkisIncome,margin:quoted.margin,unitPrice:prices.size===1?quoted.items[0].unitPrice:Number(sale.unitPrice)||25,brownieEquivalents:quoted.brownieEquivalents,pricingVersion:VERSION,pricingMigration:original,updatedAt:new Date().toISOString()};
   }
   function repriceFinancialSale(sale,client={}){
+    if(sale.trade)return sale;
     const day=dateMX(sale.date);if(!day||day<EFFECTIVE||sale.saleClass==='Cortesía'||!(Number(sale.qty)>0)||(!isBrownie(sale.product)&&!isMini(sale.product)))return sale;
     const person={...client,name:client.name||sale.route||sale.customerName};
     if(isFT(person)&&day<FT_EFFECTIVE&&!entryFor(person,day)&&!isMini(sale.product))return sale;
@@ -88,5 +91,5 @@
     if(unitPrice===sale.unitPrice&&total===sale.total&&sale.pricingVersion===VERSION&&sale.brownieEquivalents===brownieEquivalents)return sale;
     return {...sale,unitPrice,total,darkisUnitPrice:unitPrice,darkisIncome:total,publicUnitPrice,publicTotal:round(Number(sale.qty)*publicUnitPrice),expectedPrice:unitPrice,brownieEquivalents,priceStatus:'Vigencia por cliente',pricingVersion:VERSION,pricingMigration:sale.pricingMigration||{version:VERSION,effectiveFrom:EFFECTIVE,originalTotal:sale.total,originalUnitPrice:sale.unitPrice,at:new Date().toISOString()}};
   }
-  window.DarkisPricing={EFFECTIVE,FT_EFFECTIVE,VERSION,standard,minis,norm,dateMX,isFT,isProtein,isMini,isCookie,isBrownie,equivalent,priceFor,darkisPriceFor,withdrawalPrices,unitPrice:priceFor,setClientPrice,quote,repriceContribution,repriceFinancialSale};
+  window.DarkisPricing={EFFECTIVE,FT_EFFECTIVE,COOKIE_EFFECTIVE,VERSION,standard,minis,norm,dateMX,isFT,isProtein,isMini,isCookie,isBrownie,equivalent,priceFor,darkisPriceFor,withdrawalPrices,unitPrice:priceFor,setClientPrice,quote,repriceContribution,repriceFinancialSale};
 })();

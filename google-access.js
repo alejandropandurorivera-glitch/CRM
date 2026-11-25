@@ -45,8 +45,8 @@
     actions(button('Seguir en este dispositivo',async()=>close(),true));
     body.append(el('div','Sin autorización de Google, los registros nuevos quedan pendientes de sincronizar.','dx-note'));
   }
-  const CHOICES=[['route','Repartidor'],['tania','Darkisocio · Tania'],['sofia','Darkisocio · Sofi'],['juan-pablo','Darkisocio · Juan Pablo'],['admin','Administrador']];
-  function selectedGrant(value,email){return{role:['admin','route'].includes(value)?value:'socio',profileId:['admin','route'].includes(value)?'':value,enabled:true,email}}
+  const CHOICES=[['supervisor','Ana Rosa · Supervisión'],['route','Repartidor'],['tania','Darkisocio · Tania'],['sofia','Darkisocio · Sofi'],['juan-pablo','Darkisocio · Juan Pablo'],['admin','Administrador']];
+  function selectedGrant(value,email){return{role:['admin','route','supervisor'].includes(value)?value:'socio',profileId:['admin','route','supervisor'].includes(value)?'':value,enabled:true,email}}
   async function showManager(){
     manager=true;body.replaceChildren(el('h2','Accesos de Google'),el('p','Cargando solicitudes…'));overlay.classList.add('open');
     try{const data=await api.listAccess();body.replaceChildren();const back=el('button','← Mi cuenta','ga-back');back.type='button';back.onclick=()=>{manager=false;manual=true;render(api.accountState,true)};body.append(back,el('h2','Autorizar cuentas'),el('p','Asigna a cada cuenta el área que podrá consultar en Firebase.'));

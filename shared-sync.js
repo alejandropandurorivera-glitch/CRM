@@ -1,9 +1,9 @@
-/* Firebase Spark: Google + permisos guardados en Firestore. No usa Functions. */
+/* Google y permisos Firestore, compatible con Spark sin facturación. */
 (() => {
   'use strict';
   const CONFIG={apiKey:'AIzaSyAzpjktTdrIBt-I89ZX98icGEMmhluXlo8',authDomain:'darkis-brownies.firebaseapp.com',projectId:'darkis-brownies',storageBucket:'darkis-brownies.firebasestorage.app',messagingSenderId:'66959378357',appId:'1:66959378357:web:a059509bea57560a243bfc'};
   const PREFIX='https://www.gstatic.com/firebasejs/12.19.0/',QUEUE='darkis_v12_sync_queue',CONTRIBUTIONS='darkis_v12_contributions';
-  let role=document.body.dataset.darkisPage==='administrador'?'admin':sessionStorage.getItem('darkis_suite_role_v12')||'',profileId=role==='socio'?sessionStorage.getItem('darkis_socio_profile_v12')||'':'';
+  let role=document.body.dataset.darkisPage==='supervisor'?'supervisor':document.body.dataset.darkisPage==='administrador'?'admin':sessionStorage.getItem('darkis_suite_role_v12')||'',profileId=role==='socio'?sessionStorage.getItem('darkis_socio_profile_v12')||'':'';
   let sdk,auth,db,currentUser=null,grant=null,syncing=false,flushTimer,lastServerAck=0,checkingSince=Date.now(),generation=0;
   let unsubscribers=[],accessUnsubscribe=null,payrollRefreshPromise=null;const payrollServerSeen=new Set();
   function payrollState(name,state,error=''){window.darkisPayrollReadState={...(window.darkisPayrollReadState||{}),[name]:{state,error,at:Date.now()}};dispatchEvent(new CustomEvent('darkis-payroll-read-state',{detail:window.darkisPayrollReadState}))}
@@ -23,7 +23,7 @@
     const key=parts.join('/'),queue=safeArray(QUEUE).filter(x=>x.key!==key);
     queue.push({key,opId:crypto.randomUUID?.()||Math.random().toString(36).slice(2)+Date.now(),parts,data:data===undefined?null:JSON.parse(JSON.stringify(data)),operation,role:targetRole,profileId:targetProfile});saveQueue(queue);scheduleFlush();
   }
-  function publishRouteContext(value){window.darkisRouteContext=value;dispatchEvent(new CustomEvent('darkis-route-context',{detail:value}))}
+  function publishRouteContext(value){window.darkisRouteContext=value;window.darkisSupervisionContext=value;dispatchEvent(new CustomEvent('darkis-route-context',{detail:value}));dispatchEvent(new CustomEvent('darkis-supervision-context',{detail:value}))}
   function profileOf(item){return String(item.actorProfileId||item.profileId||profileId||'')}
   function asContribution(sale){const saved=safeArray(CONTRIBUTIONS).find(x=>x.id===sale.id);if(saved)return saved;const items=Array.isArray(sale.items)?sale.items:[];return{...sale,actorProfileId:profileOf(sale),paid:Number(sale.paid)||items.reduce((n,x)=>n+(Number(x.qty)||0),0),removed:[],delivered:[],source:'Darkisocio',items}}
   function mergeContributions(remote){const rows=new Map(safeArray(CONTRIBUTIONS).map(x=>[x.id,x]));for(const item of remote)if(item?.id){const old=rows.get(item.id);if(!old||String(item.updatedAt||item.createdAt)>=String(old.updatedAt||old.createdAt))rows.set(item.id,item);}localStorage.setItem(CONTRIBUTIONS,JSON.stringify([...rows.values()]));dispatchEvent(new Event('darkis-data-updated'));dispatchEvent(new CustomEvent('darkis-route-contributions-data',{detail:[...rows.values()]}))}
@@ -34,7 +34,23 @@
     if(!snapshot.metadata.fromCache&&['routeClients','routeContributions'].includes(path[0]))window.DarkisPricingSync?.reconcile({sdk,db,user:currentUser,role},path[0],snapshot.docs.map(doc=>({id:doc.id,...doc.data()})));
     const rows=snapshot.docs.map(doc=>doc.data()?.data).filter(Boolean);if(path[0]==='payrollRequests')window.darkisPayrollRemoteRequests=rows;if(path[0]==='payrollPayments')window.darkisPayrollRemotePayments=rows;if(path[0]==='routeClients')window.DarkisClientDirectory?.ingest(rows);handler(rows);
   },error=>{if(currentUser?.uid!==uid)return;if(path[0]==='payrollRequests'||path[0]==='payrollPayments')payrollState(path[0],'error',error.code||error.message);announce('offline','No se pudieron leer los datos: '+error.code)}))}
-  function subscribe(){clearSubscriptions();if(!currentUser)return;if(role==='admin'||role==='route'){listen(['routeOrders'],rows=>dispatchEvent(new CustomEvent('darkis-route-orders',{detail:rows})));}if(role==='admin'||role==='route')listen(['routeReceipts'],rows=>dispatchEvent(new CustomEvent('darkis-route-receipts',{detail:rows})));if(role==='admin'||role==='route')listen(['routeSchedules'],rows=>dispatchEvent(new CustomEvent('darkis-route-schedules-data',{detail:rows})));
+  function subscribe(){clearSubscriptions();if(!currentUser)return;
+    if(['admin','route','supervisor'].includes(role)){
+      listen(['dailyRoutePlans'],rows=>{window.darkisDailyRoutePlans=rows;dispatchEvent(new CustomEvent('darkis-daily-route-plans',{detail:rows}));dispatchEvent(new CustomEvent('darkis-route-plans',{detail:rows}))});
+      listen(['tradeEvents'],rows=>{window.darkisTradeEvents=rows;dispatchEvent(new CustomEvent('darkis-trade-events-data',{detail:rows}))});
+    }
+    if(['admin','supervisor'].includes(role)){
+      listen(['warehouseLedger'],rows=>{window.darkisWarehouseLedger=rows;dispatchEvent(new CustomEvent('darkis-warehouse-ledger',{detail:rows}));dispatchEvent(new CustomEvent('darkis-supplier-ledger',{detail:rows}))});
+      unsubscribers.push(sdk.onSnapshot(sdk.doc(db,'warehouseAccounts','main'),snap=>{const value=snap.exists()?snap.data().data:{id:'main',balanceCents:0,version:0,initialized:false};window.darkisWarehouseAccount=value;dispatchEvent(new CustomEvent('darkis-warehouse-account',{detail:value}));dispatchEvent(new CustomEvent('darkis-supplier-account',{detail:value}))},error=>announce('offline','No se pudo leer la cuenta de bodega: '+error.code)));
+    }
+    if(role==='supervisor'){
+      listen(['routeClients'],rows=>dispatchEvent(new CustomEvent('darkis-route-clients-data',{detail:rows})));
+      listen(['routeContributions'],rows=>dispatchEvent(new CustomEvent('darkis-route-contributions-data',{detail:rows})));
+      listen(['routeReceipts'],rows=>dispatchEvent(new CustomEvent('darkis-route-receipts',{detail:rows})));
+      listen(['routeExpenses'],rows=>dispatchEvent(new CustomEvent('darkis-route-expenses',{detail:rows})));
+      listen(['routeSchedules'],rows=>dispatchEvent(new CustomEvent('darkis-route-schedules-data',{detail:rows})));return;
+    }
+if(role==='admin'||role==='route'){listen(['routeOrders'],rows=>dispatchEvent(new CustomEvent('darkis-route-orders',{detail:rows})));}if(role==='admin'||role==='route')listen(['routeReceipts'],rows=>dispatchEvent(new CustomEvent('darkis-route-receipts',{detail:rows})));if(role==='admin'||role==='route')listen(['routeSchedules'],rows=>dispatchEvent(new CustomEvent('darkis-route-schedules-data',{detail:rows})));
     if(role==='admin'){listen(['timeclockRecords'],rows=>dispatchEvent(new CustomEvent('darkis-clock-records-data',{detail:rows})));listen(['payrollRequests'],rows=>dispatchEvent(new CustomEvent('darkis-payroll-requests',{detail:rows})));listen(['payrollPayments'],rows=>dispatchEvent(new CustomEvent('darkis-payroll-payments',{detail:rows})));listen(['routeExpenses'],rows=>dispatchEvent(new CustomEvent('darkis-route-expenses',{detail:rows})));listen(['routeClients'],rows=>dispatchEvent(new CustomEvent('darkis-route-clients-data',{detail:rows})));listen(['routeContributions'],mergeContributions);listen(['timeclockEmployees'],devices=>dispatchEvent(new CustomEvent('darkis-clock-data',{detail:devices})));unsubscribers.push(sdk.onSnapshot(sdk.collection(db,'productionRecords'),snapshot=>{window.darkisProductionCloudDetail=snapshot.metadata?.fromCache?'Mostrando copia local de producción.':'Producción recibida de Firebase.';dispatchEvent(new CustomEvent('darkis-production-data',{detail:snapshot.docs.map(x=>x.data().data).filter(Boolean)}))},error=>{window.darkisProductionCloudDetail='No se pudo leer producción: '+error.code+'. Publica las reglas v22.';dispatchEvent(new CustomEvent('darkis-production-data',{detail:[]}))}));return}
     if(role==='route'){listen(['routeClients'],clients=>window.darkisRouteCloudApply?.({clients}));listen(['routeContributions'],mergeContributions);return}
     if(role==='socio'&&profileId){let clients=[],sales=[];const update=()=>window.darkisSocioCloudApply?.({clients,sales});listen(['socioProfiles',profileId,'clients'],rows=>{clients=rows;update()});listen(['socioProfiles',profileId,'sales'],rows=>{sales=rows;update()})}
@@ -49,7 +65,7 @@
       catch(error){if(version===generation){const message=window.darkisFirebaseError(error);accessState('error',message);announce('offline',message)}}
       return false;
     }
-    if(!isGoogle(user)){accessState('needs-login','Conecta tu cuenta Google una vez en este dispositivo.');announce('waiting','Falta conectar una cuenta Google.');return false}
+    if(!isGoogle(user)){accessState('needs-login',role==='supervisor'?'Conecta tu cuenta Google para abrir la supervisión.':'Conecta tu cuenta Google una vez en este dispositivo.');announce('waiting','Falta conectar una cuenta Google.');return false}
     announce('connecting','Comprobando permisos de Google…');
     try{
       const ref=sdk.doc(db,'accessRoles',user.uid);
@@ -80,7 +96,18 @@ tx.set(ref,{ownerUid:old?.ownerUid||user.uid,data,updatedAt:sdk.serverTimestamp(
     }if(!failed&&currentUser?.uid===user.uid&&lastServerAck)announce('online','Sincronizado')}
     finally{syncing=false;if(!failed&&currentUser?.uid===user.uid&&role===area&&safeArray(QUEUE).some(x=>x.role===area&&(area!=='socio'||x.profileId===profile)))scheduleFlush()}
   }
+  async function serverCall(name,input){if(!sdk||!auth?.currentUser||!db)throw Error('Conecta Firebase.');if(!window.DarkisSpark)throw Error('Actualiza la aplicación.');return window.DarkisSpark.call({sdk,db,user:auth.currentUser,role},name,input)}
   const api={
+    async loginSupervisor(){return api.signInGoogle()},
+    async saveDailyRoutePlan(input){return serverCall('supervisionWrite',{action:'savePlan',input})},
+    async saveRoutePlan(input){return api.saveDailyRoutePlan({...input,targetClients:input.targetClients??input.targetCount,clientIds:input.clientIds??input.assignedClientIds})},
+    async addWarehouseMovement(input){return serverCall('supervisionWrite',{action:'warehouseMovement',input})},
+    async addSupplierMovement(input){return api.addWarehouseMovement(input)},
+    async supervisionWrite(action,input){return serverCall('supervisionWrite',{action:action==='supplierMovement'?'warehouseMovement':action,input})},
+    async grantPayrollHoliday(input){return serverCall('grantPayrollHoliday',input)},
+    async settleHolidayPayroll(input){return serverCall('settleHolidayPayroll',input)},
+    async saveTradeEvent(input){return serverCall('saveTradeEvent',input)},
+
     async refreshBriefData(){
       if(!currentUser||grant?.role!=='admin')throw Error('Conecta la cuenta de Administrador.');const user=currentUser,version=generation;
       const names=['routeContributions','routeExpenses','routeReceipts','productionRecords','timeclockRecords'];
@@ -118,7 +145,7 @@ tx.set(ref,{ownerUid:old?.ownerUid||user.uid,data,updatedAt:sdk.serverTimestamp(
     saveSocioSale(sale){const id=profileOf(sale);if(!id||!sale?.id)return;queueOperation(['socioProfiles',id,'sales',sale.id],sale,'set','socio',id);queueOperation(['routeContributions',sale.id],asContribution(sale),'set','socio',id)},
     async activate(area,_pin,profile=''){role=area;profileId=area==='socio'?profile:'';sessionStorage.setItem('darkis_suite_role_v12',area);if(area==='socio')sessionStorage.setItem('darkis_socio_profile_v12',profileId);sessionStorage.removeItem('darkis_pin_pending_v12');if(!auth){accessState('loading','Preparando conexión con Google…');return false}return resolveAccess()},
     async signInGoogle(){if(!auth||!sdk)throw Error('Firebase todavía no está disponible.');const provider=new sdk.GoogleAuthProvider();provider.setCustomParameters({prompt:'select_account'});try{await sdk.signInWithPopup(auth,provider)}catch(error){accessState('error',error.code==='auth/unauthorized-domain'?'Añade el dominio de esta app en Authentication → Configuración → Dominios autorizados.':error.code==='auth/popup-blocked'?'Permite la ventana de Google en este navegador e inténtalo de nuevo.':'No se completó el inicio con Google.');throw error}},
-    async changeAccount(){window.DarkisInventory?.disconnect();publishRouteContext(null);generation++;currentUser=null;grant=null;clearSubscriptions();accessUnsubscribe?.();accessUnsubscribe=null;if(auth)await sdk.signOut(auth);accessState('needs-login','Elige tu cuenta Google para continuar.');announce('offline','Cuenta Google desconectada.')},
+    async changeAccount(){window.DarkisInventory?.disconnect();publishRouteContext(null);generation++;currentUser=null;grant=null;clearSubscriptions();accessUnsubscribe?.();accessUnsubscribe=null;if(auth)await sdk.signOut(auth);accessState('needs-login',role==='supervisor'?'Conecta tu cuenta Google para continuar.':'Elige tu cuenta Google para continuar.');announce('offline','Cuenta desconectada.')},
     async deactivate(){window.DarkisInventory?.disconnect();publishRouteContext(null);generation++;role='';profileId='';currentUser=null;grant=null;clearSubscriptions();accessUnsubscribe?.();accessUnsubscribe=null;for(const key of ['darkis_pin_pending_v12','darkis_suite_role_v12','darkis_socio_profile_v12'])sessionStorage.removeItem(key);accessState('idle','Perfil cerrado. La cuenta Google sigue recordada en este dispositivo.');announce('offline','Perfil cerrado en este dispositivo.')},
     async requestAccess(){const user=auth?.currentUser;if(!isGoogle(user))throw Error('Primero entra con Google.');await timeout(sdk.setDoc(sdk.doc(db,'accessRequests',user.uid),{uid:user.uid,email:user.email||'',name:user.displayName||'',desiredRole:role,profileId:role==='socio'?profileId:'',updatedAt:sdk.serverTimestamp()}));accessState('pending','Solicitud enviada. El administrador puede autorizar esta cuenta.');},
     async listAccess(){if(!currentUser||grant?.role!=='admin')throw Error('Sólo el administrador puede gestionar accesos.');const [requests,roles]=await Promise.all([sdk.getDocsFromServer(sdk.collection(db,'accessRequests')),sdk.getDocsFromServer(sdk.collection(db,'accessRoles'))]);return{requests:requests.docs.map(d=>({id:d.id,...d.data()})),roles:roles.docs.map(d=>({id:d.id,...d.data()}))}},
@@ -130,8 +157,8 @@ tx.set(ref,{ownerUid:old?.ownerUid||user.uid,data,updatedAt:sdk.serverTimestamp(
   window.darkisSharedSync=api;
   async function init(){announce(navigator.onLine?'connecting':'offline','Preparando Firebase…');try{
     const [appSdk,authSdk,firestoreSdk]=await Promise.all([import(PREFIX+'firebase-app.js'),import(PREFIX+'firebase-auth.js'),import(PREFIX+'firebase-firestore.js')]);sdk={...authSdk,...firestoreSdk};
-    const app=appSdk.getApps().find(x=>x.name==='darkis-shared-v12')||appSdk.initializeApp(CONFIG,'darkis-shared-v12');auth=authSdk.getAuth(app);try{db=firestoreSdk.initializeFirestore(app,{experimentalForceLongPolling:true,experimentalAutoDetectLongPolling:false,localCache:firestoreSdk.persistentLocalCache({tabManager:firestoreSdk.persistentMultipleTabManager()})})}catch{db=firestoreSdk.getFirestore(app)}
-    sessionStorage.removeItem('darkis_pin_pending_v12');await authSdk.setPersistence(auth,authSdk.browserLocalPersistence);authSdk.onAuthStateChanged(auth,()=>{resolveAccess()});
+    const appName=role==='supervisor'?'darkis-supervision-v34':'darkis-shared-v12',app=appSdk.getApps().find(x=>x.name===appName)||appSdk.initializeApp(CONFIG,appName);auth=authSdk.getAuth(app);try{db=firestoreSdk.initializeFirestore(app,{experimentalForceLongPolling:true,experimentalAutoDetectLongPolling:false,localCache:role==='supervisor'?firestoreSdk.memoryLocalCache():firestoreSdk.persistentLocalCache({tabManager:firestoreSdk.persistentMultipleTabManager()})})}catch{db=firestoreSdk.getFirestore(app)}
+    sessionStorage.removeItem('darkis_pin_pending_v12');await authSdk.setPersistence(auth,role==='supervisor'?authSdk.browserSessionPersistence:authSdk.browserLocalPersistence);authSdk.onAuthStateChanged(auth,()=>{resolveAccess()});
   }catch(error){const message=window.darkisFirebaseError(error);accessState('error',message);announce('offline',message)}}
   addEventListener('online',()=>{if(role&&auth)resolveAccess()});addEventListener('offline',()=>announce('offline','Sin internet; cambios guardados en este dispositivo.'));
   setInterval(()=>{if(navigator.onLine&&lastServerAck<checkingSince&&Date.now()-checkingSince>15000)announce('offline','Firebase no respondió; datos locales disponibles.')},5000);

@@ -1,3 +1,10 @@
+# Darkisistema V35 · compatible con Spark
+
+Incluye supervisión de Ana Rosa con Google, planes y notas, cuenta de bodega, crédito y consignación, galletas a $25 y gratificaciones por feriado. No requiere Cloud Functions ni activar facturación.
+
+Publicación y permisos: [ACTIVAR-V35.md](ACTIVAR-V35.md). Conserva datos locales y folios pendientes al actualizar.
+
+
 # Darkisistema V33 · captura automática en Repartidor
 
 ## Qué cambia
