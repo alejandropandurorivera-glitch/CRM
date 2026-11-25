@@ -1,6 +1,22 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
+    // V36: mensajes comerciales inmutables, creados por supervisión o administrador.
+    match /routeCoachMessages/{id} {
+      allow read: if routeObserver();
+      allow create: if (isAdmin() || isSupervisor()) && envelope(id)
+        && request.resource.data.keys().hasOnly(['ownerUid','data','inputHash','updatedAt'])
+        && request.resource.data.inputHash is string
+        && request.resource.data.updatedAt == request.time
+        && request.resource.data.data.keys().hasOnly(['id','text','kind','createdBy','authorRole','createdAt'])
+        && request.resource.data.data.text is string
+        && request.resource.data.data.text.size() > 0 && request.resource.data.data.text.size() <= 1200
+        && request.resource.data.data.kind in ['encouragement','focus','recognition']
+        && request.resource.data.data.createdBy == request.auth.uid
+        && request.resource.data.data.authorRole == permission().role
+        && request.resource.data.data.createdAt == request.time;
+      allow update, delete: if false;
+    }
     function signedIn() { return request.auth != null; }
     function isOwner(uid) { return signedIn() && request.auth.uid == uid; }
     function googleUser() {

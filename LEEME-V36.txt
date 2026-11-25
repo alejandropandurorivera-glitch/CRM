@@ -1,0 +1,5 @@
+V36 · Administración y coach comercial
+Administrador abre los perfiles Juan Pablo y Ana Rosa. Se conservan los permisos de Google: Ana sólo consulta comercial y bodega, sin nómina.
+Panel semanal con ventas, cobros, gráfica, metas y recomendaciones calculadas. Repartidor recibe una tarjeta compacta y mensajes confirmados.
+Publicar firestore.rules para habilitar routeCoachMessages. Los mensajes son inmutables, sólo los crean admin/supervisor y los lee ruta/supervisión/admin.
+IA preparada con indicadores anónimos y sin facturación. Sigue desactivada hasta completar App Check Enterprise y verificar una respuesta real. Google Cloud mostró Site Unavailable durante la configuración. No hay clave secreta de Gemini ni token de depuración en los archivos.

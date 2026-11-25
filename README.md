@@ -1,3 +1,7 @@
+# V36 · Perfiles y coach comercial
+
+Administrador abre Juan Pablo y Ana Rosa. Panel semanal comercial, mensajes confirmados y avance compacto de ruta. IA pendiente de App Check Enterprise; configuración pública desactivada hasta verificar una respuesta real. Sin facturación. Ver LEEME-V36.txt.
+
 # Darkisistema V35 · compatible con Spark
 
 Incluye supervisión de Ana Rosa con Google, planes y notas, cuenta de bodega, crédito y consignación, galletas a $25 y gratificaciones por feriado. No requiere Cloud Functions ni activar facturación.

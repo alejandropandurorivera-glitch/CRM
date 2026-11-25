@@ -23,19 +23,22 @@
     const key=parts.join('/'),queue=safeArray(QUEUE).filter(x=>x.key!==key);
     queue.push({key,opId:crypto.randomUUID?.()||Math.random().toString(36).slice(2)+Date.now(),parts,data:data===undefined?null:JSON.parse(JSON.stringify(data)),operation,role:targetRole,profileId:targetProfile});saveQueue(queue);scheduleFlush();
   }
-  function publishRouteContext(value){window.darkisRouteContext=value;window.darkisSupervisionContext=value;dispatchEvent(new CustomEvent('darkis-route-context',{detail:value}));dispatchEvent(new CustomEvent('darkis-supervision-context',{detail:value}))}
+  function commercialState(name,state,error=''){window.darkisCommercialReadState={...(window.darkisCommercialReadState||{}),[name]:{state,error}};dispatchEvent(new CustomEvent('darkis-commercial-read-state',{detail:window.darkisCommercialReadState}))}
+  function publishRouteContext(value){if(!value){window.darkisCommercialReadState={};window.darkisCoachMessages=[];dispatchEvent(new CustomEvent('darkis-coach-messages',{detail:[]}))}window.darkisRouteContext=value;window.darkisSupervisionContext=value;dispatchEvent(new CustomEvent('darkis-route-context',{detail:value}));dispatchEvent(new CustomEvent('darkis-supervision-context',{detail:value}))}
   function profileOf(item){return String(item.actorProfileId||item.profileId||profileId||'')}
   function asContribution(sale){const saved=safeArray(CONTRIBUTIONS).find(x=>x.id===sale.id);if(saved)return saved;const items=Array.isArray(sale.items)?sale.items:[];return{...sale,actorProfileId:profileOf(sale),paid:Number(sale.paid)||items.reduce((n,x)=>n+(Number(x.qty)||0),0),removed:[],delivered:[],source:'Darkisocio',items}}
   function mergeContributions(remote){const rows=new Map(safeArray(CONTRIBUTIONS).map(x=>[x.id,x]));for(const item of remote)if(item?.id){const old=rows.get(item.id);if(!old||String(item.updatedAt||item.createdAt)>=String(old.updatedAt||old.createdAt))rows.set(item.id,item);}localStorage.setItem(CONTRIBUTIONS,JSON.stringify([...rows.values()]));dispatchEvent(new Event('darkis-data-updated'));dispatchEvent(new CustomEvent('darkis-route-contributions-data',{detail:[...rows.values()]}))}
   function listen(path,handler){const uid=currentUser?.uid;unsubscribers.push(sdk.onSnapshot(sdk.collection(db,...path),{includeMetadataChanges:true},snapshot=>{
-    if(currentUser?.uid!==uid)return;
+    if(currentUser?.uid!==uid)return;commercialState(path[0],snapshot.metadata.fromCache||snapshot.metadata.hasPendingWrites?'cache':'server');
     if(path[0]==='payrollRequests'||path[0]==='payrollPayments'){const name=path[0],cache=snapshot.metadata.fromCache||snapshot.metadata.hasPendingWrites;if(cache&&payrollServerSeen.has(uid+'__'+name))return;if(!cache)payrollServerSeen.add(uid+'__'+name);payrollState(name,cache?'cache':'server')}
     if(!snapshot.metadata.fromCache)announce('online','Firebase conectado');
     if(!snapshot.metadata.fromCache&&['routeClients','routeContributions'].includes(path[0]))window.DarkisPricingSync?.reconcile({sdk,db,user:currentUser,role},path[0],snapshot.docs.map(doc=>({id:doc.id,...doc.data()})));
     const rows=snapshot.docs.map(doc=>doc.data()?.data).filter(Boolean);if(path[0]==='payrollRequests')window.darkisPayrollRemoteRequests=rows;if(path[0]==='payrollPayments')window.darkisPayrollRemotePayments=rows;if(path[0]==='routeClients')window.DarkisClientDirectory?.ingest(rows);handler(rows);
-  },error=>{if(currentUser?.uid!==uid)return;if(path[0]==='payrollRequests'||path[0]==='payrollPayments')payrollState(path[0],'error',error.code||error.message);announce('offline','No se pudieron leer los datos: '+error.code)}))}
+  },error=>{if(currentUser?.uid!==uid)return;commercialState(path[0],'error',error.code||error.message);if(path[0]==='payrollRequests'||path[0]==='payrollPayments')payrollState(path[0],'error',error.code||error.message);announce('offline','No se pudieron leer los datos: '+error.code)}))}
+  function listenCoachMessages(){const uid=currentUser?.uid;unsubscribers.push(sdk.onSnapshot(sdk.query(sdk.collection(db,'routeCoachMessages'),sdk.orderBy('data.createdAt','desc'),sdk.limit(30)),{includeMetadataChanges:true},snapshot=>{if(currentUser?.uid!==uid)return;commercialState('routeCoachMessages',snapshot.metadata.fromCache||snapshot.metadata.hasPendingWrites?'cache':'server');if(snapshot.metadata.hasPendingWrites)return;window.darkisCoachMessages=snapshot.docs.map(x=>x.data().data).filter(Boolean);dispatchEvent(new CustomEvent('darkis-coach-messages',{detail:window.darkisCoachMessages}))},error=>{if(currentUser?.uid===uid)commercialState('routeCoachMessages','error',error.code||error.message)}))}
   function subscribe(){clearSubscriptions();if(!currentUser)return;
     if(['admin','route','supervisor'].includes(role)){
+      listenCoachMessages();
       listen(['dailyRoutePlans'],rows=>{window.darkisDailyRoutePlans=rows;dispatchEvent(new CustomEvent('darkis-daily-route-plans',{detail:rows}));dispatchEvent(new CustomEvent('darkis-route-plans',{detail:rows}))});
       listen(['tradeEvents'],rows=>{window.darkisTradeEvents=rows;dispatchEvent(new CustomEvent('darkis-trade-events-data',{detail:rows}))});
     }
@@ -52,7 +55,7 @@
     }
 if(role==='admin'||role==='route'){listen(['routeOrders'],rows=>dispatchEvent(new CustomEvent('darkis-route-orders',{detail:rows})));}if(role==='admin'||role==='route')listen(['routeReceipts'],rows=>dispatchEvent(new CustomEvent('darkis-route-receipts',{detail:rows})));if(role==='admin'||role==='route')listen(['routeSchedules'],rows=>dispatchEvent(new CustomEvent('darkis-route-schedules-data',{detail:rows})));
     if(role==='admin'){listen(['timeclockRecords'],rows=>dispatchEvent(new CustomEvent('darkis-clock-records-data',{detail:rows})));listen(['payrollRequests'],rows=>dispatchEvent(new CustomEvent('darkis-payroll-requests',{detail:rows})));listen(['payrollPayments'],rows=>dispatchEvent(new CustomEvent('darkis-payroll-payments',{detail:rows})));listen(['routeExpenses'],rows=>dispatchEvent(new CustomEvent('darkis-route-expenses',{detail:rows})));listen(['routeClients'],rows=>dispatchEvent(new CustomEvent('darkis-route-clients-data',{detail:rows})));listen(['routeContributions'],mergeContributions);listen(['timeclockEmployees'],devices=>dispatchEvent(new CustomEvent('darkis-clock-data',{detail:devices})));unsubscribers.push(sdk.onSnapshot(sdk.collection(db,'productionRecords'),snapshot=>{window.darkisProductionCloudDetail=snapshot.metadata?.fromCache?'Mostrando copia local de producción.':'Producción recibida de Firebase.';dispatchEvent(new CustomEvent('darkis-production-data',{detail:snapshot.docs.map(x=>x.data().data).filter(Boolean)}))},error=>{window.darkisProductionCloudDetail='No se pudo leer producción: '+error.code+'. Publica las reglas v22.';dispatchEvent(new CustomEvent('darkis-production-data',{detail:[]}))}));return}
-    if(role==='route'){listen(['routeClients'],clients=>window.darkisRouteCloudApply?.({clients}));listen(['routeContributions'],mergeContributions);return}
+    if(role==='route'){listen(['routeClients'],clients=>{window.darkisRouteCloudApply?.({clients});dispatchEvent(new CustomEvent('darkis-route-clients-data',{detail:clients}))});listen(['routeContributions'],mergeContributions);return}
     if(role==='socio'&&profileId){let clients=[],sales=[];const update=()=>window.darkisSocioCloudApply?.({clients,sales});listen(['socioProfiles',profileId,'clients'],rows=>{clients=rows;update()});listen(['socioProfiles',profileId,'sales'],rows=>{sales=rows;update()})}
   }
   async function resolveAccess(){
@@ -99,6 +102,7 @@ tx.set(ref,{ownerUid:old?.ownerUid||user.uid,data,updatedAt:sdk.serverTimestamp(
   async function serverCall(name,input){if(!sdk||!auth?.currentUser||!db)throw Error('Conecta Firebase.');if(!window.DarkisSpark)throw Error('Actualiza la aplicación.');return window.DarkisSpark.call({sdk,db,user:auth.currentUser,role},name,input)}
   const api={
     async loginSupervisor(){return api.signInGoogle()},
+    async sendCoachMessage(input){return serverCall('sendCoachMessage',input)},
     async saveDailyRoutePlan(input){return serverCall('supervisionWrite',{action:'savePlan',input})},
     async saveRoutePlan(input){return api.saveDailyRoutePlan({...input,targetClients:input.targetClients??input.targetCount,clientIds:input.clientIds??input.assignedClientIds})},
     async addWarehouseMovement(input){return serverCall('supervisionWrite',{action:'warehouseMovement',input})},

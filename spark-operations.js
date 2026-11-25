@@ -45,6 +45,10 @@ getAll:(...refs)=>Promise.all(refs.map(async r=>snap(await tx.get(r.ref)))),set:
 }))};
 const FieldValue={serverTimestamp:sdk.serverTimestamp};const exports={};
 async function authorize(req,roles){const s=await sdk.getDocFromServer(sdk.doc(store,'accessRoles',user.uid)),g=s.data();if(!s.exists()||!g.enabled||!roles.includes(g.role)||!user.providerData?.some(p=>p.providerId==='google.com'))throw new HttpsError('permission-denied','Esta cuenta no puede realizar esa acción.');return{uid:user.uid,role:g.role}}
+exports.sendCoachMessage=wrap(async req=>{
+ const actor=await authorize(req,['admin','supervisor']),input=req.data||{},id=L.id(input.id),text=L.text(input.text,1200,true),kind=['encouragement','focus','recognition'].includes(input.kind)?input.kind:'encouragement',hash=await L.hash({text,kind});
+ return db.runTransaction(async tx=>{const ref=db.doc('routeCoachMessages/'+id),old=await tx.get(ref);if(old.exists){if(old.data().inputHash!==hash||old.data().ownerUid!==actor.uid)throw new HttpsError('already-exists','Este folio ya corresponde a otro mensaje.');return{id}}const data={id,text,kind,createdBy:actor.uid,authorRole:actor.role,createdAt:FieldValue.serverTimestamp()};tx.set(ref,{ownerUid:actor.uid,data,inputHash:hash,updatedAt:FieldValue.serverTimestamp()});return{id}});
+});
 exports.supervisionWrite=wrap(async req=>{
  const actor=await authorize(req,['admin','supervisor']),input=req.data?.input||{},action=req.data?.action;
  if(action==='savePlan'){
