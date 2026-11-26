@@ -280,12 +280,12 @@ service cloud.firestore {
     }
     function fixedSalary(d) { return d.get('salaryMode','') == 'weekly-fixed'; }
     function validFixedSalary(d) {
-      return d.employeeName.lower().matches('^tania( .*)?$') && d.rate == 0
-        && d.weeklyAmount == 1050 && d.get('grossAmount',d.amount) - d.get('holidayCents',0) / 100 == 1050
+      return ((d.employeeName.lower().matches('^tania( .*)?$') && d.weeklyAmount == 1050 && d.salaryWeekKey == 'tania_' + string(d.salaryWeekStart) && d.salaryWeekStart >= 1794204000000)
+          || (d.employeeName.lower().matches('^sof[ií](a|á)?( .*)?$') && d.weeklyAmount == 750 && d.salaryWeekKey == 'sofia_' + string(d.salaryWeekStart) && d.salaryWeekStart >= 1796018400000)) && d.rate == 0
+        && d.get('grossAmount',d.amount) - d.get('holidayCents',0) / 100 == d.weeklyAmount
         && d.salaryWeekStart is int && d.salaryWeekStart >= 1794204000000
         && (d.salaryWeekStart - 1794204000000) % 604800000 == 0
         && d.salaryWeekEnd == d.salaryWeekStart + 604800000
-        && d.salaryWeekKey == 'tania_' + string(d.salaryWeekStart)
         && d.allocations[0].start >= d.salaryWeekStart
         && d.allocations[d.allocations.size()-1].end <= d.salaryWeekEnd;
     }
@@ -303,7 +303,7 @@ service cloud.firestore {
         && getAfter(/databases/$(database)/documents/payrollPayments/$(request.resource.data.data.requestId)).data.ownerUid == request.resource.data.ownerUid
         && getAfter(/databases/$(database)/documents/payrollPayments/$(request.resource.data.data.requestId)).data.data.salaryWeekKey == id
         && getAfter(/databases/$(database)/documents/payrollPayments/$(request.resource.data.data.requestId)).data.data.salaryWeekStart == request.resource.data.data.weekStart
-        && request.resource.data.data.grossCents == 105000;
+        && request.resource.data.data.grossCents == getAfter(/databases/$(database)/documents/payrollPayments/$(request.resource.data.data.requestId)).data.data.weeklyAmount * 100;
       allow update, delete: if false;
     }
     function validPayrollRequest(id) {
@@ -499,6 +499,13 @@ service cloud.firestore {
         ? sameStock(a,b)
         : stockMath12(expanded(a),expanded(b),expanded(d));
     }
+    function clockBoxWithdrawal(e,b,a) {
+      let w=getAfter(/databases/$(database)/documents/employeeWithdrawals/$(e.id)).data;
+      let q=expanded(w.data.quantities);
+      return e.kind == 'withdraw' && w.ownerUid == request.auth.uid && w.data.get('inventoryLocation','factory') == 'box'
+        && e.delta.factory == [0,0,0,0,0,0,0,0,0,0,0,0,0]
+        && e.delta.box == [-q[0],-q[1],-q[2],-q[3],-q[4],-q[5],-q[6],-q[7],-q[8],-q[9],-q[10],-q[11],-q[12]];
+    }
     function inventoryCommit(id,e,b,a) {
       return e.id == id && e.ownerUid == request.auth.uid
         && e.beforeVersion == b.version && e.afterVersion == a.version && a.version == b.version + 1
@@ -510,7 +517,7 @@ service cloud.firestore {
         && stockMath(e.after.factory,e.before.factory,e.delta.factory)
         && (e.kind == 'count' || (a.get('reconciledFactoryAt',0) == b.get('reconciledFactoryAt',0) && a.get('reconciledBoxAt',0) == b.get('reconciledBoxAt',0)))
         && a.get('boxAway',false) == (e.kind == 'load' ? true : e.kind == 'unload' ? false : b.get('boxAway',!sameStock(b.car,[0,0,0,0,0,0,0])))
-        && (request.auth.token.firebase.sign_in_provider != 'anonymous' || (a.get('boxAway',false) == b.get('boxAway',!sameStock(b.car,[0,0,0,0,0,0,0])) && sameStock(a.car,b.car) && (e.kind == 'prepare' || sameStock(a.box,b.get('box',[0,0,0,0,0,0,0])))));
+        && (request.auth.token.firebase.sign_in_provider != 'anonymous' || (a.get('boxAway',false) == b.get('boxAway',!sameStock(b.car,[0,0,0,0,0,0,0])) && sameStock(a.car,b.car) && (e.kind == 'prepare' || sameStock(a.box,b.get('box',[0,0,0,0,0,0,0])) || clockBoxWithdrawal(e,b,a))));
     }
     function validInventoryBalance() {
       let a = request.resource.data;
@@ -600,10 +607,27 @@ service cloud.firestore {
           (adjustmentAllocation(g.allocations[1],g) && g.allocations[0].employeeId != g.allocations[1].employeeId
           && g.allocations[0].cents + g.allocations[1].cents == g.totalCents));
     }
+    function unpaidAdjustmentAllocation(a) {
+      return !exists(/databases/$(database)/documents/payrollDeductionClaims/$(a.id))
+        || get(/databases/$(database)/documents/payrollDeductionClaims/$(a.id)).data.data.paidCents == 0;
+    }
+    function adjustmentAmendment(id) {
+      let old=resource.data.data;
+      let d=request.resource.data.data;
+      let audit=old.get('audit',[]);
+      return isAdmin() && request.resource.data.ownerUid == resource.data.ownerUid && validAdjustment(d,id)
+        && d.diff(old).affectedKeys().hasOnly(['totalCents','allocations','effectiveWeekStart','effectiveFromMs','audit','updatedAt','updatedBy'])
+        && d.allocations.size() == old.allocations.size() && d.updatedBy == request.auth.uid
+        && d.allocations[0].id == old.allocations[0].id && unpaidAdjustmentAllocation(old.allocations[0])
+        && (old.allocations.size() == 1 || (d.allocations[1].id == old.allocations[1].id && unpaidAdjustmentAllocation(old.allocations[1])))
+        && d.audit.size() == audit.size()+1 && d.audit[audit.size()].beforeTotalCents == old.totalCents
+        && d.audit[audit.size()].afterTotalCents == d.totalCents;
+    }
     match /payrollAdjustments/{id} {
       allow read: if isAdmin();
       allow create: if isAdmin() && request.resource.data.ownerUid == request.auth.uid && validAdjustment(request.resource.data.data,id);
-      allow update, delete: if false;
+      allow update: if adjustmentAmendment(id);
+      allow delete: if false;
     }
     function adminDeduction(id) {
       let d = request.resource.data.data;
@@ -611,6 +635,7 @@ service cloud.firestore {
       let a = g.allocations;
       return isAdmin() && d.kind == 'adminDeduction' && d.id == id
         && d.ownerUid == request.resource.data.ownerUid && d.cause == g.cause && d.cause.size() > 0
+        && d.get('effectiveWeekStart','') == g.get('effectiveWeekStart','') && d.get('effectiveFromMs',0) == g.get('effectiveFromMs',0)
         && d.quantities == [0,0,0,0,0,0,0] && d.pieces == 0 && d.unitPrice == 19
         && d.otherCents == d.amountCents && d.otherConcept == d.cause && d.amountCents is int && d.amountCents > 0
         && ((a[0].id == id && a[0].ownerUid == d.ownerUid && a[0].employeeId == d.employeeId && a[0].cents == d.amountCents)
@@ -626,8 +651,17 @@ service cloud.firestore {
           && d.amountCents == dotPrices(d.quantities,d.unitCents)+d.otherCents) :
         (d.quantities.size() == 7 && d.unitPrice == 19 && d.amountCents == d.pieces*1900+d.otherCents);
     }
+    function amendAdminDeduction(id) {
+      let old=resource.data.data;
+      let d=request.resource.data.data;
+      return adminDeduction(id) && old.kind == 'adminDeduction' && d.adjustmentGroupId == old.adjustmentGroupId
+        && request.resource.data.ownerUid == resource.data.ownerUid
+        && d.diff(old).affectedKeys().hasOnly(['amountCents','otherCents','effectiveWeekStart','effectiveFromMs','updatedAt','description'])
+        && unpaidAdjustmentAllocation({'id':id});
+    }
     match /employeeWithdrawals/{id} {
       allow create: if adminDeduction(id);
+      allow update: if amendAdminDeduction(id);
       allow read: if isAdmin() || ownsRecord();
       allow create: if inventoryUser() && createsOwnRecord()
         && request.resource.data.data.id == id && request.resource.data.data.ownerUid == request.auth.uid
@@ -651,11 +685,17 @@ service cloud.firestore {
         && a.id == id && d.id == id && d.employeeId == r.employeeId
         && d.lastRequestId == d.requestId && d.paidCents == old.paidCents + a.cents;
     }
+    function deductionWeekAllowed(id) {
+      let debt=get(/databases/$(database)/documents/employeeWithdrawals/$(id)).data.data;
+      let r=settlementRequest(request.resource.data.ownerUid,request.resource.data.data.requestId).data;
+      return debt.get('effectiveWeekStart','') == '' || (r.allocations.size() > 0
+        && r.allocations[0].start >= debt.effectiveFromMs);
+    }
     match /payrollDeductionClaims/{id} {
       allow get: if isAdmin() || ownsRecord() || (signedIn()
         && get(/databases/$(database)/documents/employeeWithdrawals/$(id)).data.ownerUid == request.auth.uid);
       allow list: if isAdmin() || ownsRecord();
-      allow create, update: if (isAdmin() || ownDeductionClaim(id))
+      allow create, update: if (isAdmin() || ownDeductionClaim(id)) && deductionWeekAllowed(id)
         && request.resource.data.ownerUid == get(/databases/$(database)/documents/employeeWithdrawals/$(id)).data.ownerUid
         && request.resource.data.data.paidCents is int && request.resource.data.data.paidCents >= 0
         && request.resource.data.data.paidCents <= get(/databases/$(database)/documents/employeeWithdrawals/$(id)).data.data.amountCents
@@ -688,9 +728,14 @@ service cloud.firestore {
         && (d.issuedPieces == 0 || d.issuedPieces >= d.pieces)
         && d.totalReturnedPieces == d.pieces && d.date is string;
     }
+    function returnPriceMatch(d,w) {
+      let prices=w.get('unitCents',priceVector(int(w.get('unitPrice',19)*100)));
+      return d.unitCents == prices || (prices.size() in [7,12]
+        && d.unitCents == priceVector(prices[0]));
+    }
     function linkedReturn(id,d) {
       return !d.get('historical',false)
-        && (!d.keys().hasAny(['unitCents']) || d.unitCents == get(/databases/$(database)/documents/employeeWithdrawals/$(d.withdrawalId)).data.data.get('unitCents',[1900,1900,1900,1900,1900,1900,1900,1200,1200,1200,1200,1200]))
+        && (!d.keys().hasAny(['unitCents']) || returnPriceMatch(d,get(/databases/$(database)/documents/employeeWithdrawals/$(d.withdrawalId)).data.data))
         && get(/databases/$(database)/documents/employeeWithdrawals/$(d.withdrawalId)).data.ownerUid == request.auth.uid
         && d.employeeId == get(/databases/$(database)/documents/employeeWithdrawals/$(d.withdrawalId)).data.data.employeeId
         && d.issuedPieces == get(/databases/$(database)/documents/employeeWithdrawals/$(d.withdrawalId)).data.data.pieces

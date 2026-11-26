@@ -26,7 +26,7 @@
   let productionReadUid='';
   async function syncProduction(rows,uid=user?.uid){if(!uid)return;try{
     if(productionReadUid!==uid){const found=await timeout(sdk.getDocsFromServer(sdk.query(sdk.collection(db,'productionRecords'),sdk.where('ownerUid','==',uid))));window.DarkisProduction?.apply(found.docs.map(x=>x.data().data).filter(Boolean));productionReadUid=uid;}
-    for(const row of rows||[]){await write(['productionRecords',row.id],row);window.DarkisInventory?.production(row);const coverage={id:row.id,date:row.date,activityType:row.activityType||'production',coverageStart:row.coverageStart??null,coverageEnd:row.coverageEnd??null,coverageIntervals:row.coverageIntervals||[],createdAt:row.createdAt,updatedAt:row.updatedAt,deleted:Boolean(row.deleted)};await write(['productionCoverage',row.id],coverage)}
+    for(const row of (rows||[]).filter(r=>!r.ownerUid||r.ownerUid===uid)){await write(['productionRecords',row.id],row);window.DarkisInventory?.production(row);const coverage={id:row.id,date:row.date,activityType:row.activityType||'production',coverageStart:row.coverageStart??null,coverageEnd:row.coverageEnd??null,coverageIntervals:row.coverageIntervals||[],createdAt:row.createdAt,updatedAt:row.updatedAt,deleted:Boolean(row.deleted)};await write(['productionCoverage',row.id],coverage)}
     window.DarkisProduction?.setStatus(rows?.length?'Producción confirmada en Firebase.':'Sin producción pendiente de enviar.');
   }catch(error){window.DarkisProduction?.setStatus('Producción guardada en este celular. Pendiente de nube: '+(error.code||error.message)+'. Revisa las reglas v26 y pulsa Reintentar conexión.');throw error;}}
 
@@ -57,8 +57,8 @@
         dirty=false;
         const snapshot=window.clockSnapshot?.();if(!snapshot)return;
         const jobs=[[['timeclockEmployees',user.uid],{profiles:snapshot.profiles,deviceId:snapshot.deviceId}],
-          ...snapshot.records.map(row=>[['timeclockRecords',user.uid+'__'+row.id],row]),
-          ...snapshot.cuts.map(row=>[['timeclockWeeklyCuts',user.uid+'__'+row.id],row])];
+          ...snapshot.records.filter(row=>!row.ownerUid||row.ownerUid===user.uid).map(row=>[['timeclockRecords',user.uid+'__'+row.id],row]),
+          ...snapshot.cuts.filter(row=>!row.ownerUid||row.ownerUid===user.uid).map(row=>[['timeclockWeeklyCuts',user.uid+'__'+row.id],row])];
         const errors=await writeGroup(jobs);
         try{await syncProduction(snapshot.production||[])}catch(error){errors.push(error)}
         if(window.DarkisPayroll){phase='guardar-selecciones-pdf';try{await timeout(window.DarkisPayroll.sync())}catch(error){errors.push(error)}}

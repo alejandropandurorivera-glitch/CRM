@@ -1,0 +1,9 @@
+V37 · Sueldos y retiros prácticos
+Sofia / Sofía / Sofi: sueldo fijo de $750 a partir del lunes 30 de noviembre de 2026. Antes conserva $50/h. Tania mantiene $1,050 semanales desde su vigencia original. Se conservan horas, ajustes, pagos y claves semanales independientes.
+Descuentos con causa: selección del lunes desde el que pueden aplicarse; corrección auditada del importe/semana original mientras no se haya cobrado parte. No duplica el cargo.
+Devoluciones: sólo cantidades por sabor, total automático, catálogo vigente de 13 productos y compatibilidad con retiros anteriores.
+Retiros Darkita: elegir fábrica o caja aun cuando la caja figure en ruta; se descuenta sólo el origen elegido.
+Confirmar regreso de ruta conserva cantidades de caja. La transferencia de piezas a fábrica es un movimiento separado y explícito.
+Pendientes locales e historial se conservan y se muestran en detalles plegables. Horarios de otra identidad no bloquean la sincronización de los propios; la recuperación de identidad sigue siendo explícita.
+El aviso de producción ya no interrumpe formularios: se muestra en la página.
+Publicar firestore.rules junto con los archivos. Sin Blaze ni cambios a facturación. Gemini conserva su estado de configuración previo.

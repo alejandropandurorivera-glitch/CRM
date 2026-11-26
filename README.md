@@ -1,3 +1,7 @@
+# V37 · Sueldos, devoluciones e inventario
+
+Sofía $750 desde 2026-11-30; Tania $1,050. Descuentos con vigencia y corrección auditada. Retiros de caja/fábrica, devoluciones por sabor y regreso de ruta que conserva la caja. Ver LEEME-V37.txt.
+
 # V36 · Perfiles y coach comercial
 
 Administrador abre Juan Pablo y Ana Rosa. Panel semanal comercial, mensajes confirmados y avance compacto de ruta. IA pendiente de App Check Enterprise; configuración pública desactivada hasta verificar una respuesta real. Sin facturación. Ver LEEME-V36.txt.

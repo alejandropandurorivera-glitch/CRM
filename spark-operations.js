@@ -153,7 +153,7 @@ exports.settleHolidayPayroll=wrap(async req=>{
    const ids=new Set();let deduction=0,returns=0;
    if((r.deductions||[]).length>20||(r.returns||[]).length>20)L.fail('Demasiados descuentos o devoluciones.');
    for(const [i,d]of (r.deductions||[]).entries()){
-    if(ids.has(d.id))L.fail('Descuento repetido.');ids.add(d.id);L.integer(d.cents,1);const debtRef=db.doc('employeeWithdrawals/'+segment(d.id)),claimRef=db.doc('payrollDeductionClaims/'+d.id),[debtSnap,c]=await tx.getAll(debtRef,claimRef);const debt=debtSnap.data()?.data,paid=c.data()?.data?.paidCents||0;
+    if(ids.has(d.id))L.fail('Descuento repetido.');ids.add(d.id);L.integer(d.cents,1);const debtRef=db.doc('employeeWithdrawals/'+segment(d.id)),claimRef=db.doc('payrollDeductionClaims/'+d.id),[debtSnap,c]=await tx.getAll(debtRef,claimRef);const debt=debtSnap.data()?.data;if(debt?.effectiveWeekStart&&(r.allocations||[]).some(a=>new Intl.DateTimeFormat('en-CA',{timeZone:'America/Mexico_City'}).format(new Date(a.start))<debt.effectiveWeekStart))L.fail('Este descuento corresponde a una semana posterior.');const paid=c.data()?.data?.paidCents||0;
     if(!debt||debtSnap.data().ownerUid!==owner||debt.employeeId!==r.employeeId||paid+d.cents>debt.amountCents)L.fail('Un descuento ya fue aplicado o no corresponde.');deduction+=d.cents;writes.push({ref:claimRef,data:{id:d.id,paidCents:paid+d.cents,amountCents:debt.amountCents,lastRequestId:r.id,requestId:r.id,employeeId:r.employeeId,allocationIndex:i,updatedAt:Date.now()}})
    }
    ids.clear();for(const [i,c]of (r.returns||[]).entries()){
@@ -166,7 +166,7 @@ exports.settleHolidayPayroll=wrap(async req=>{
   }
   const now=Date.now(),payment={...r,id:r.id,requestId:r.id,status:'paid',paymentDate,method,paidAt:now,createdAt:now,updatedAt:now,paidBy:actor.uid,settledByArea:actor.role,returnRedFlag:returnFlag,returnHistoricalFlag:historicalReturn};
   for(const w of [...writes,...holidayClaims])tx.set(w.ref,{ownerUid:owner,data:w.data,updatedAt:FieldValue.serverTimestamp()});
-  if(weeklyRef)tx.set(weeklyRef,{ownerUid:owner,data:{id:r.salaryWeekKey,requestId:r.id,employeeId:r.employeeId,weekStart:r.salaryWeekStart,grossCents:105000},updatedAt:FieldValue.serverTimestamp()});
+  if(weeklyRef)tx.set(weeklyRef,{ownerUid:owner,data:{id:r.salaryWeekKey,requestId:r.id,employeeId:r.employeeId,weekStart:r.salaryWeekStart,grossCents:Math.round(r.weeklyAmount*100)},updatedAt:FieldValue.serverTimestamp()});
   tx.set(paymentRef,{ownerUid:owner,data:payment,updatedAt:FieldValue.serverTimestamp()});tx.set(requestRef,{ownerUid:owner,data:{...r,status:'paid',paymentId:r.id,paidAt:now,updatedAt:now},updatedAt:FieldValue.serverTimestamp()});return payment;
  });
 });
