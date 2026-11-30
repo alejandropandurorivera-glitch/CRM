@@ -1,0 +1,10 @@
+V38 — Supervisión comercial
+
+- Histórico de visitas confirmado, con IDs originales; no se escriben ni se vuelven a cobrar ventas.
+- Estado de sincronización y última semana con actividad; no se confunden semanas sin registros con falta de trabajo.
+- Ocho semanas de ventas y atenciones. Promedio de las cuatro anteriores con registros, comparando días transcurridos equivalentes.
+- Metas, prioridades, clientes para seguimiento y mensajes. Formularios e IA secundaria plegados.
+- Misma sesión Google entre perfiles; Firebase sigue comprobando el rol. Ana no consulta nómina ni finanzas de administración.
+- No cambia reglas, sueldos, inventario, facturación ni configuración de IA.
+
+Validación: cálculos de períodos, faltantes, duplicados y ventas de empleados; navegador móvil y escritorio con snapshots recibidos antes de montar el panel, histórico, cierre de sesión y ausencia de errores/desbordamiento.

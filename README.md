@@ -1,3 +1,7 @@
+# V38 · Supervisión comercial más sencilla
+
+Panel de Ana Rosa con histórico comercial, última actividad, ocho semanas de resultados y promedio de cuatro semanas previas. Metas y apoyo primero; herramientas avanzadas plegadas. La sesión Google se conserva al cambiar de perfil; los permisos de Firebase siguen verificándose. Sin cambios de reglas ni facturación. Ver LEEME-V38.txt.
+
 # V37 · Sueldos, devoluciones e inventario
 
 Sofía $750 desde 2026-11-30; Tania $1,050. Descuentos con vigencia y corrección auditada. Retiros de caja/fábrica, devoluciones por sabor y regreso de ruta que conserva la caja. Ver LEEME-V37.txt.
