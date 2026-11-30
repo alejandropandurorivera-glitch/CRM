@@ -11,12 +11,12 @@
   let accountState={state:'loading',role,profileId};
   const safeArray=key=>{try{const value=JSON.parse(localStorage.getItem(key));return Array.isArray(value)?value:[]}catch{return[]}};
   const timeout=(promise,ms=15000)=>Promise.race([promise,new Promise((_,reject)=>setTimeout(()=>reject(Error('timeout')),ms))]);
-  function announce(state,detail){if(state==='online')lastServerAck=Date.now();if(state==='connecting')checkingSince=Date.now();window.darkisSyncStatus={state,detail};dispatchEvent(new CustomEvent('darkis-sync-status',{detail:window.darkisSyncStatus}));document.querySelectorAll('[data-darkis-cloud-status]').forEach(node=>node.textContent=detail)}
+  function announce(state,detail){if(state==='online')lastServerAck=Date.now();const pending=safeArray(QUEUE).filter(x=>x.role===role&&(role!=='socio'||x.profileId===profileId));if(state==='online'&&pending.length){state='waiting';detail='Firebase conectado · '+pending.length+' envío(s) pendientes';}if(state==='online')lastServerAck=Date.now();if(state==='connecting')checkingSince=Date.now();window.darkisSyncStatus={state,detail};dispatchEvent(new CustomEvent('darkis-sync-status',{detail:window.darkisSyncStatus}));document.querySelectorAll('[data-darkis-cloud-status]').forEach(node=>node.textContent=detail)}
   function accessState(state,message=''){const user=auth?.currentUser;accountState={state,message,role,profileId,uid:user?.uid||'',email:user?.email||'',name:user?.displayName||'',grant};window.darkisAccessState=accountState;dispatchEvent(new CustomEvent('darkis-access-state',{detail:accountState}))}
   function clearSubscriptions(){unsubscribers.forEach(fn=>fn());unsubscribers=[]}
   function canUse(permission,area,profile){if(!permission||permission.enabled!==true)return false;if(permission.role==='admin')return true;return permission.role===area&&(area!=='socio'||permission.profileId===profile)}
   function isGoogle(user){return !!user?.providerData?.some(p=>p.providerId==='google.com')}
-  function saveQueue(queue){localStorage.setItem(QUEUE,JSON.stringify(queue))}
+  function saveQueue(queue){localStorage.setItem(QUEUE,JSON.stringify(queue));dispatchEvent(new Event('darkis-sync-queue-changed'))}
   function scheduleFlush(){clearTimeout(flushTimer);flushTimer=setTimeout(flush,180)}
   function queueOperation(parts,data,operation,targetRole,targetProfile=''){
     if(!parts.every(x=>typeof x==='string'&&x.length&&x.length<240))return;
@@ -93,14 +93,31 @@ if(role==='admin'||role==='route'){listen(['routeOrders'],rows=>dispatchEvent(ne
       if(item.role!==area||(area==='socio'&&item.profileId!==profile))continue;
       try{const ref=sdk.doc(db,...item.parts);if(item.operation==='delete')await timeout(sdk.deleteDoc(ref));else if(item.parts[0]==='routeOrders')await timeout(sdk.runTransaction(db,async tx=>{const snap=await tx.get(ref);if(snap.exists()&&snap.data().data.status!=='pending'){dispatchEvent(new CustomEvent('darkis-route-orders',{detail:[snap.data().data]}));return}tx.set(ref,{ownerUid:user.uid,data:item.data,updatedAt:sdk.serverTimestamp()})}));else if(['routeClients','routeContributions'].includes(item.parts[0]))await timeout(sdk.runTransaction(db,async tx=>{const snap=await tx.get(ref),old=snap.exists()?snap.data():null;let data=item.data;
 if(item.parts[0]==='routeClients')data=window.DarkisPricingSync?.mergeClient(old?.data,data)||data;
-else{let client={name:data.customerName||''};if(data.customerId){const c=await tx.get(sdk.doc(db,'routeClients',data.customerId));if(c.exists())client=c.data().data}data=window.DarkisPricing?.repriceContribution(data,client)||data;}
+else{const stamp=x=>typeof x==='number'?x:Date.parse(x)||0;if(old?.data&&stamp(old.data.updatedAt||old.data.createdAt)>stamp(data.updatedAt||data.createdAt))throw Object.assign(Error('Existe una versión más reciente en Firebase; revisa esta visita antes de reenviarla.'),{code:'route/newer-remote'});let client={name:data.customerName||''};if(data.customerId){const c=await tx.get(sdk.doc(db,'routeClients',data.customerId));if(c.exists())client=c.data().data}data=window.DarkisPricing?.repriceContribution(data,client)||data;}
 tx.set(ref,{ownerUid:old?.ownerUid||user.uid,data,updatedAt:sdk.serverTimestamp()});}));else await timeout(sdk.setDoc(ref,{ownerUid:user.uid,data:item.data,updatedAt:sdk.serverTimestamp()}));lastServerAck=Date.now();saveQueue(safeArray(QUEUE).filter(x=>x.opId!==item.opId))}
-      catch(error){failed=true;announce('offline',window.darkisFirebaseError(error));break}
+      catch(error){failed=true;const code=String(error.code||error.message||'connection-error').replace(/^firestore\//,'');saveQueue(safeArray(QUEUE).map(x=>x.opId===item.opId?{...x,lastError:code,lastAttempt:Date.now()}:x));announce('offline',window.darkisFirebaseError(error));if(/unavailable|timeout|network|resource-exhausted|unauthenticated/.test(code))break;}
+
     }if(!failed&&currentUser?.uid===user.uid&&lastServerAck)announce('online','Sincronizado')}
     finally{syncing=false;if(!failed&&currentUser?.uid===user.uid&&role===area&&safeArray(QUEUE).some(x=>x.role===area&&(area!=='socio'||x.profileId===profile)))scheduleFlush()}
   }
   async function serverCall(name,input){if(!sdk||!auth?.currentUser||!db)throw Error('Conecta Firebase.');if(!window.DarkisSpark)throw Error('Actualiza la aplicación.');return window.DarkisSpark.call({sdk,db,user:auth.currentUser,role},name,input)}
   const api={
+    get queueStatus(){return safeArray(QUEUE).filter(x=>x.role===role&&(role!=='socio'||x.profileId===profileId)).map(x=>({key:x.key,date:x.data?.date||'',error:x.lastError||'',lastAttempt:x.lastAttempt||0}))},
+    async flushPending(){await flush();return api.queueStatus},
+    async auditRouteDay(date,pairs){
+      if(!currentUser||!['route','admin'].includes(role)||!canUse(grant,role,profileId))throw Error('Conecta tu cuenta Google autorizada en Repartidor.');
+      if(!/^\d{4}-\d{2}-\d{2}$/.test(date))throw Error('Elige la fecha del resumen.');
+      const user=currentUser,version=generation,stamp=x=>typeof x==='number'?x:Date.parse(x)||0,results=[],clientReads=new Map();
+      for(let i=0;i<pairs.length;i+=6){const batch=await Promise.all(pairs.slice(i,i+6).map(async pair=>{
+        const c=pair.client,sale=pair.sale;if(!c?.id||!sale?.id||sale.date!==date)throw Error('La visita no coincide con el día seleccionado.');
+        if(!clientReads.has(c.id))clientReads.set(c.id,timeout(sdk.getDocFromServer(sdk.doc(db,'routeClients',c.id))));
+        const [cs,ss]=await Promise.all([clientReads.get(c.id),timeout(sdk.getDocFromServer(sdk.doc(db,'routeContributions',String(sale.id))))]);
+        const embedded=cs.exists()?(cs.data().data?.sales||[]).find(x=>String(x.id)===String(sale.id)):null,contribution=ss.exists()?ss.data().data:null;
+        const current=x=>!!x&&x.date===date&&stamp(x.updatedAt||x.createdAt)>=stamp(sale.updatedAt||sale.createdAt);
+        return{id:String(sale.id),clientId:c.id,clientName:c.name,date,clientCurrent:current(embedded),contributionCurrent:current(contribution),shared:current(embedded)||current(contribution)};
+      }));results.push(...batch);if(currentUser?.uid!==user.uid||generation!==version)throw Error('La sesión cambió. Vuelve a comprobar el día.');}
+      return {date,rows:results,total:results.length,confirmed:results.filter(x=>x.shared).length,pending:results.filter(x=>!x.shared).length};
+    },
     async loginSupervisor(){return api.signInGoogle()},
     async sendCoachMessage(input){return serverCall('sendCoachMessage',input)},
     async saveDailyRoutePlan(input){return serverCall('supervisionWrite',{action:'savePlan',input})},

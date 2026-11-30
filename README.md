@@ -1,3 +1,7 @@
+# V39 · Confirmación de ventas del dispositivo y Firebase
+
+Mi día permite comprobar y sincronizar las visitas de cada fecha con sus folios originales. Un registro rechazado ya no bloquea el envío de los posteriores. Se conservan los errores pendientes y las versiones más recientes del servidor. Sin cambios de inventario ni reglas. Ver LEEME-V39.txt.
+
 # V38 · Supervisión comercial más sencilla
 
 Panel de Ana Rosa con histórico comercial, última actividad, ocho semanas de resultados y promedio de cuatro semanas previas. Metas y apoyo primero; herramientas avanzadas plegadas. La sesión Google se conserva al cambiar de perfil; los permisos de Firebase siguen verificándose. Sin cambios de reglas ni facturación. Ver LEEME-V38.txt.

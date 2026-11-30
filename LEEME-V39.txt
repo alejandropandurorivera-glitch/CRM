@@ -1,0 +1,11 @@
+V39 — Confirmación de ventas por día y sincronización sin bloqueo
+
+El resumen de Mi día se calcula con visitas del dispositivo y no prueba que Firebase las haya recibido.
+
+- Un rechazo permanente de un registro conserva el error y su folio, y permite seguir enviando los siguientes. Una caída de red detiene el lote.
+- El estado de conexión muestra los envíos pendientes aunque haya lecturas de Firebase funcionando.
+- Mi día > Comprobar con Firebase contrasta las visitas de Repartidor del día con los documentos del servidor y su versión.
+- Sincronizar este día reenvía los mismos clientes y folios pendientes. No crea una segunda visita ni toca inventario, cobros o nómina. No reemplaza una versión de venta más reciente del servidor.
+- La recuperación se ejecuta en el dispositivo que conserva las capturas originales. No es posible recuperar una captura que sólo está en otro navegador sin abrirlo o importar su respaldo.
+
+Pruebas: rechazo seguido de venta válida, error de red, retención de pendientes, protección de versión, consulta de registros embebidos y contribuciones, flujo de Mi día móvil con discrepancia del 29 de noviembre, reparación idempotente y conservación de inventario. Reglas Firebase sin cambios.
