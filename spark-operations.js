@@ -133,7 +133,7 @@ exports.settleHolidayPayroll=wrap(async req=>{
   const requestRef=db.doc('payrollRequests/'+owner+'__'+requestId),paymentRef=db.doc('payrollPayments/'+requestId),[rSnap,pSnap]=await tx.getAll(requestRef,paymentRef);
   if(pSnap.exists){const p=pSnap.data();if(p.ownerUid!==owner||p.data.requestId!==requestId)throw new HttpsError('permission-denied','El folio pertenece a otra persona.');return p.data}
   const r=rSnap.data()?.data;if(!r||rSnap.data().ownerUid!==owner||r.ownerUid!==owner||r.status!=='pending'||!r.holidayCents||!Array.isArray(r.holidays)||!r.holidays.length||r.holidays.length>20)throw new HttpsError('failed-precondition','No se encontró un reporte pendiente con feriado.');
-  let extra=0;const holidayClaims=[],seenGrants=new Set();
+  if(r.attendanceVersion===40){const a=(await tx.get(db.doc('attendanceReviews/'+owner+'__'+segment(r.attendanceReviewId)))).data()?.data;if(!a||!['confirmed','approved'].includes(a.status)||a.employeeId!==r.employeeId||a.fingerprint!==r.attendanceFingerprint||a.deductionCents!==(r.attendanceDeductionCents||0)||a.extraCents!==(r.attendanceExtraCents||0))L.fail('La asistencia no coincide con el reporte.');}let extra=0;const holidayClaims=[],seenGrants=new Set();
   for(const h of r.holidays){if(seenGrants.has(h.id))L.fail('Gratificación duplicada.');seenGrants.add(h.id);const gr=db.doc('payrollHolidayGrants/'+L.id(h.id)),cl=db.doc('payrollHolidayClaims/'+h.id),[grant,claim]=await tx.getAll(gr,cl);const g=grant.data()?.data;if(!g||grant.data().ownerUid!==owner||g.targetRequestId!==r.id||g.employeeId!==r.employeeId||(await L.hash(g))!==(await L.hash(h))||claim.exists)throw new HttpsError('failed-precondition','El feriado ya se pagó o no corresponde a este reporte.');extra+=L.integer(g.amountCents,1,10000000);holidayClaims.push({ref:cl,data:{id:h.id,requestId:r.id,employeeId:r.employeeId,amountCents:g.amountCents}})}
   if(actor.role!=='admin'&&((r.allocations||[]).length+(r.deductions||[]).length+(r.returns||[]).length+(Payroll.salary.fixedRequest(r)?1:0)+r.holidays.length*2>8))throw new HttpsError('failed-precondition','El administrador debe confirmar este reporte por el número de conceptos.');
   if(extra!==r.holidayCents)L.fail('El monto de los feriados no coincide.');
@@ -142,7 +142,7 @@ exports.settleHolidayPayroll=wrap(async req=>{
    if(r.allocations?.length||r.totalSeconds!==0||r.totalMinutes!==0||base.amount!==0||base.grossAmount!==0||(r.deductions||[]).length||(r.returns||[]).length)L.fail('Reporte adicional inconsistente.');
    const parent=await tx.get(db.doc('payrollPayments/'+segment(r.parentRequestId)));if(!parent.exists||parent.data().ownerUid!==owner||parent.data().data.employeeId!==r.employeeId)throw new HttpsError('failed-precondition','Falta el pago del reporte original.');
   }else{
-   const claims=[];if(!Array.isArray(r.allocations)||!r.allocations.length||r.allocations.length>20)L.fail('Revisa los horarios seleccionados.');
+   const claims=[];if(!Array.isArray(r.allocations)||(!r.allocations.length&&!(r.salaryMode==='weekly-fixed'&&r.attendanceVersion===40))||r.allocations.length>20)L.fail('Revisa los horarios seleccionados.');
    if(Payroll.salary.fixedRequest(base)){if(!Payroll.salary.validate(base))L.fail('Sueldo fijo inconsistente.');weeklyRef=db.doc('payrollWeeklyClaims/'+segment(r.salaryWeekKey));if((await tx.get(weeklyRef)).exists)throw new HttpsError('failed-precondition','Esta semana ya se pagó.');}
    for(const a of r.allocations){
     const claimRef=db.doc('payrollClaims/'+segment(a.key)),claim=await tx.get(claimRef);if(claim.exists)claims.push(claim.data().data);
@@ -160,7 +160,7 @@ exports.settleHolidayPayroll=wrap(async req=>{
     if(ids.has(c.id))L.fail('Devolución repetida.');ids.add(c.id);const ref=db.doc('employeeReturns/'+segment(c.id)),claimRef=db.doc('payrollReturnClaims/'+c.id),[retSnap,claim]=await tx.getAll(ref,claimRef);const ret=retSnap.data()?.data;
     if(!ret||claim.exists||retSnap.data().ownerUid!==owner||ret.employeeId!==r.employeeId||ret.status==='voided'||ret.creditCents!==c.creditCents||ret.pieces!==c.pieces||ret.withdrawalId!==c.withdrawalId)L.fail('Una devolución ya fue abonada o no corresponde.');returns+=L.integer(ret.creditCents);historicalReturn||=Boolean(ret.historical);returnFlag||=Boolean(ret.historical)||ret.issuedPieces>0&&ret.totalReturnedPieces/ret.issuedPieces>.15;writes.push({ref:claimRef,data:{id:c.id,requestId:r.id,employeeId:r.employeeId,creditCents:ret.creditCents,allocationIndex:i}})
    }
-   if(deduction!==(r.deductionCents||0)||returns!==(r.returnCreditCents||0))L.fail('Los descuentos y abonos no coinciden.');
+   if(deduction+(r.attendanceDeductionCents||0)!==(r.deductionCents||0)||returns!==(r.returnCreditCents||0))L.fail('Los descuentos y abonos no coinciden.');
    let updates;try{updates=Payroll.model.validatePayment(base,claims)}catch(error){L.fail(error.message)}
    updates.forEach((c,i)=>writes.push({ref:db.doc('payrollClaims/'+c.id),data:{...c,employeeId:r.employeeId,requestId:r.id,lastRequestId:r.id,allocationIndex:i,updatedAt:Date.now()}}));
   }

@@ -46,7 +46,7 @@
 <link rel="apple-touch-startup-image" href="launch-darkisistema-1206x2622.png?v=37" media="screen and (device-width: 402px) and (device-height: 874px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)">
 <link rel="apple-touch-startup-image" href="launch-darkisistema-1320x2868.png?v=37" media="screen and (device-width: 440px) and (device-height: 956px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)">
 <link rel="apple-touch-startup-image" href="launch-darkisistema-1080x2340.png?v=37" media="screen and (device-width: 360px) and (device-height: 780px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)">
-<link rel="stylesheet" href="./inventory.css?v=37"><script src="./inventory-model.js?v=37"></script><script src="./employee-returns.js?v=37" defer></script><script src="./inventory.js?v=37" defer></script><link rel="stylesheet" href="./employee-sales.css?v=37"><link rel="stylesheet" href="./payroll-v30.css?v=37"></head>
+<link rel="stylesheet" href="./inventory.css?v=40"><script src="./inventory-model.js?v=40"></script><script src="./employee-returns.js?v=37" defer></script><script src="./inventory.js?v=40" defer></script><link rel="stylesheet" href="./employee-sales.css?v=37"><link rel="stylesheet" href="./payroll-v30.css?v=37"></head>
 <body data-darkis-page="darkita">
   <main class="shell">
     <header class="top"><div class="brand"><img class="logo" src="logo.png" alt="Darkis Brownies"><div class="brand-copy"><strong>Reloj checador</strong><span>Personal Darkis</span></div></div><button class="top-btn" id="homeBtn" aria-label="Volver al inicio">⌂</button></header>
@@ -75,9 +75,9 @@
   <div class="toast" id="toast"></div>
 
   <script src="./clock-ledger.js?v=37"></script>
-  <script src="./salary-model.js?v=37"></script><script src="./payroll-model.js?v=37"></script><script src="./activity-model.js?v=37"></script><script src="./clock-location.js?v=37"></script>
+  <script src="./salary-model.js?v=40"></script><script src="./payroll-model.js?v=40"></script><script src="./activity-model.js?v=37"></script><script src="./clock-location.js?v=37"></script>
   <script src="./clock-report-fonts.js?v=37"></script>
-  <script defer src="spark-operations.js?v=37"></script><script src="./holiday-model.js?v=37" defer></script><script src="./clock-report.js?v=37"></script>
+  <script defer src="spark-operations.js?v=40"></script><script src="./holiday-model.js?v=37" defer></script><script src="./clock-report.js?v=40"></script>
   <script>
     const KEY='darkis_timeclock_v02',OLD_KEY='darkis_timeclock_v01',DEVICE_KEY='darkis_timeclock_device_v01',RATE=50,TARGET={latitude:20.814514,longitude:-102.775042,radius:50},DAYS=['Domingo','Lunes','Martes','Miércoles','Jueves','Viernes','Sábado'];
     const $=id=>document.getElementById(id),id=()=>crypto.randomUUID?.()||`${Date.now()}-${Math.random().toString(16).slice(2)}`;let state=load(),activeId='',selectedId='',gps=null,toastTimer,locationRequest=null,deletePending=false;
@@ -143,10 +143,10 @@
     window.clockSnapshot=()=>({profiles:state.profiles,records:state.records,cuts:state.cuts,production:window.DarkisProduction?.snapshot()||[],deviceId:deviceId()});window.clockApply=data=>{if(!data)return;if(data.production)window.DarkisProduction?.apply(data.production);state.profiles=DarkisLedger.merge(state.profiles,data.profiles||[],false);state.records=DarkisLedger.merge(state.records,data.records||[],true);state.cuts=DarkisLedger.merge(state.cuts,data.cuts||[],false);save(false)};
     function tick(){const parts=new Intl.DateTimeFormat('es-MX',{timeZone:'America/Mexico_City',hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:true}).formatToParts(new Date()),get=t=>parts.find(x=>x.type===t)?.value||'';$('clock').textContent=`${get('hour')}:${get('minute')}`;$('seconds').textContent=`:${get('second')} ${get('dayPeriod')}`}tick();setInterval(tick,1000);setInterval(()=>{if(profile())render()},60000);deviceId();save(false);renderGps();
   </script>
-<script src="./production.js?v=37"></script><script src="./payroll-settlement.js?v=37"></script><script src="./clock-payroll.js?v=37"></script><script src="./number-entry.js?v=37"></script>
+<script src="./production.js?v=37"></script><script src="./payroll-settlement.js?v=40"></script><script src="./clock-payroll.js?v=40"></script><script src="./number-entry.js?v=37"></script>
 <script src="./firebase-errors.js?v=37"></script>
 <script src="./clock-recovery.js?v=37"></script><script src="./clock-sync.js?v=37"></script>
-<script src="./pricing-model.js?v=37"></script><script src="./sales-model.js?v=37"></script><script src="./client-directory.js?v=37"></script><script src="./client-aliases.js?v=37"></script><script src="./employee-sales.js?v=37" defer></script>
-<script src="./suite-experience.js?v=37" defer></script>
-<script src="./clock-v31.js?v=37"></script><script src="./staff-account.js?v=37"></script></body>
+<script src="./pricing-model.js?v=37"></script><script src="./sales-model.js?v=37"></script><script src="./client-directory.js?v=37"></script><script src="./client-aliases.js?v=37"></script><script src="./employee-sales.js?v=40" defer></script>
+<script src="./suite-experience.js?v=40" defer></script>
+<script src="./clock-v31.js?v=37"></script><script src="./staff-account.js?v=37"></script><link rel="stylesheet" href="./attendance.css?v=40"><script src="./attendance-model.js?v=40"></script><script src="./attendance.js?v=40"></script></body>
 </html>

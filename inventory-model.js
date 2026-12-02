@@ -27,7 +27,11 @@
  }
  function sale(r, location='box') {const d=empty();d[location]=lines(r.delivered).map(n=>-n);return d;}
  function subtract(a,b) {return Object.fromEntries(['factory','box','car'].map(k=>[k,clean(a[k]).map((n,i)=>n-clean(b[k])[i])]));}
+ function sourceLocation(b,op,source){return op.sourceId.startsWith('visit_')?(source?.appliedLocation||(b.inventoryMode==='unified'&&op.revision<=b.unifiedAt?b.legacyVisitLocation:undefined)||((b.inventoryMode!=='unified'&&(b.boxAway||clean(b.box).some(Boolean)||clean(b.car).some(Boolean)))?'box':'factory')):clean(op.effect.factory).some(Boolean)?'factory':'box'}
+ const pool = effect => clean(effect.factory).map((n,i)=>n+clean(effect.box)[i]+clean(effect.car)[i]);
+ function unify(balance){if(balance.inventoryMode==='unified')return {balance,delta:empty(),changed:false};const delta=empty();delta.factory=clean(balance.box).map((n,i)=>n+clean(balance.car)[i]);delta.box=clean(balance.box).map(n=>n?-n:0);delta.car=clean(balance.car).map(n=>n?-n:0);return{balance:{...apply(balance,delta),inventoryMode:'unified',boxAway:false,unifiedAt:Date.now(),legacyVisitLocation:clean(balance.box).some(Boolean)||clean(balance.car).some(Boolean)||balance.boxAway?'box':'factory'},delta,changed:true}}
  function apply(balance,delta) {
+  const unified=balance.inventoryMode==='unified';if(unified)delta={factory:pool(delta),box:zero(),car:zero()};
   const next={};
   for (const loc of ['factory','box','car']) {
    const change=clean(delta[loc]);
@@ -36,11 +40,11 @@
    const shortage=next[loc].findIndex(n=>n<0);if(shortage>=0)throw Error('No alcanza '+flavors[shortage]+' en '+({factory:'fábrica',box:'la caja',car:'la caja'}[loc])+': hay '+clean(balance[loc])[shortage]+' y salen '+Math.abs(change[shortage])+'. La captura sigue pendiente.');
    if(next[loc].some(n=>!Number.isInteger(n)||n>100000))throw Error('El saldo debe ser entero, de 0 a 100,000 piezas por producto.');
   }
-  return next;
+  if(unified){next.inventoryMode='unified';next.boxAway=false;next.unifiedAt=balance.unifiedAt||0;next.legacyVisitLocation=balance.legacyVisitLocation||'factory';}return next;
  }
  function settlement(grossCents,debts) {let remaining=grossCents;const allocations=[];for(const d of debts){const cents=Math.min(remaining,d.availableCents);if(cents>0){allocations.push({id:d.id,cents,description:d.description||'',employeeId:d.employeeId});remaining-=cents}}return{allocations,deductionCents:grossCents-remaining,netCents:remaining};}
  const equivalent = quantities => clean(quantities).reduce((n,q,i)=>n+q*(i>=7&&i<=11?.5:1),0);
- window.DarkisInventoryModel={flavors,productIndex,activeIndices,visibleIndices,zero,empty,clean,valid,lines,production,sale,subtract,apply,settlement,equivalent};
+ window.DarkisInventoryModel={flavors,productIndex,activeIndices,visibleIndices,zero,empty,clean,valid,lines,production,sale,subtract,apply,pool,unify,sourceLocation,settlement,equivalent};
 })();
 
 /* Precios de retiro congelados en cada movimiento, independientes de futuras vigencias. */

@@ -282,16 +282,14 @@ service cloud.firestore {
     function validFixedSalary(d) {
       return ((d.employeeName.lower().matches('^tania( .*)?$') && d.weeklyAmount == 1050 && d.salaryWeekKey == 'tania_' + string(d.salaryWeekStart) && d.salaryWeekStart >= 1794204000000)
           || (d.employeeName.lower().matches('^sof[ií](a|á)?( .*)?$') && d.weeklyAmount == 750 && d.salaryWeekKey == 'sofia_' + string(d.salaryWeekStart) && d.salaryWeekStart >= 1796018400000)) && d.rate == 0
-        && d.get('grossAmount',d.amount) - d.get('holidayCents',0) / 100 == d.weeklyAmount
+        && d.get('grossAmount',d.amount) - d.get('holidayCents',0) / 100 - d.get('attendanceExtraCents',0) / 100 == d.weeklyAmount
         && d.salaryWeekStart is int && d.salaryWeekStart >= 1794204000000
         && (d.salaryWeekStart - 1794204000000) % 604800000 == 0
         && d.salaryWeekEnd == d.salaryWeekStart + 604800000
-        && d.allocations[0].start >= d.salaryWeekStart
-        && d.allocations[d.allocations.size()-1].end <= d.salaryWeekEnd;
+        && (d.allocations.size() == 0 ? d.get('attendanceVersion',0) == 40 : d.allocations[0].start >= d.salaryWeekStart && d.allocations[d.allocations.size()-1].end <= d.salaryWeekEnd);
     }
     function weeklyPaymentProof(d) {
-      return !fixedSalary(d) || (validFixedSalary(d)
-        && !exists(/databases/$(database)/documents/payrollWeeklyClaims/$(d.salaryWeekKey))
+      return !fixedSalary(d) || (!exists(/databases/$(database)/documents/payrollWeeklyClaims/$(d.salaryWeekKey))
         && getAfter(/databases/$(database)/documents/payrollWeeklyClaims/$(d.salaryWeekKey)).data.data.requestId == d.requestId);
     }
     match /payrollWeeklyClaims/{id} {
@@ -306,15 +304,89 @@ service cloud.firestore {
         && request.resource.data.data.grossCents == getAfter(/databases/$(database)/documents/payrollPayments/$(request.resource.data.data.requestId)).data.data.weeklyAmount * 100;
       allow update, delete: if false;
     }
+    // V40: revisión de asistencia privada; supervisión comercial no accede a justificantes.
+    function attendanceDay(d,i,status) { return i < d.days.size() && d.days[i].status == status ? 1 : 0; }
+    function attendanceCount(d,status) {
+      return attendanceDay(d,0,status)+attendanceDay(d,1,status)+attendanceDay(d,2,status)
+        +attendanceDay(d,3,status)+attendanceDay(d,4,status)+attendanceDay(d,5,status)+attendanceDay(d,6,status);
+    }
+    function attendanceBase(d) { return d.employeeName.lower().matches('^tania( .*)?$') && d.from >= '2026-11-09' ? 4 : d.employeeName.lower().matches('^sof[ií](a|á)?( .*)?$') && d.from >= '2026-11-30' ? 3 : 0; }
+    function attendanceDaily(d) { return attendanceBase(d) == 4 ? 26250 : attendanceBase(d) == 3 ? 25000 : 0; }
+    function attendanceValid(d) {
+      let base = attendanceBase(d);
+      let daily = base == 4 ? 26250 : base == 3 ? 25000 : 0;
+      let rest = attendanceCount(d,'rest');
+      let n = d.days.size() - rest;
+      return d.id is string && d.employeeId is string && d.employeeName is string
+        && d.fingerprint is string && d.fingerprint.size() == 64 && d.id == 'a40_' + d.fingerprint
+        && d.from is string && d.to is string && d.from <= d.to
+        && d.days is list && d.days.size() > 0 && d.days.size() <= 31 && d.confirmedComplete == true
+        && d.baseDays == base && d.dailyCents == daily
+        && d.deductionCents is int && d.extraCents is int
+        && (base == 0 ? d.deductionCents == 0 && d.extraCents == 0
+          : d.days.size() == 7 && n >= base && d.deductionCents == attendanceCount(d,'unjustified') * daily
+            && d.extraCents == (n-base) * daily)
+        && (d.status == 'submitted' || (d.status == 'confirmed' && (base == 0 || attendanceCount(d,'worked') + rest == d.days.size()) && d.extraCents == 0 && d.deductionCents == 0));
+    }
+    function attendanceReport(d) {
+      let a = get(/databases/$(database)/documents/attendanceReviews/$(d.ownerUid+'__'+d.attendanceReviewId)).data;
+      return a.ownerUid == d.ownerUid && a.data.employeeId == d.employeeId
+        && a.data.status in ['confirmed','approved'] && a.data.fingerprint == d.attendanceFingerprint
+        && a.data.from == d.attendanceFrom && a.data.to == d.attendanceTo
+        && a.data.deductionCents == d.get('attendanceDeductionCents',0)
+        && a.data.extraCents == d.get('attendanceExtraCents',0)
+        && (fixedSalary(d) ? a.data.weekStart == d.salaryWeekStart && a.data.weekEnd == d.salaryWeekEnd : a.data.extraCents == 0 && a.data.deductionCents == 0);
+    }
+    match /attendanceReviews/{id} {
+      allow get: if isAdmin() || (!isSupervisor() && (ownsRecord() || signedIn() && id.matches('^'+request.auth.uid+'__.*')));
+      allow list: if isAdmin() || (!isSupervisor() && ownsRecord());
+      allow create: if createsOwnRecord() && !isSupervisor() && id == request.auth.uid+'__'+request.resource.data.data.id
+        && request.resource.data.data.ownerUid == request.auth.uid && attendanceValid(request.resource.data.data);
+      allow update: if isAdmin() && resource.data.data.status == 'submitted'
+        && request.resource.data.ownerUid == resource.data.ownerUid
+        && request.resource.data.data.diff(resource.data.data).affectedKeys().hasOnly(['status','reviewedAt','reviewedBy','reviewNote','updatedAt'])
+        && request.resource.data.data.status in ['approved','rejected'];
+      allow update: if ownsRecord() && !isSupervisor() && resource.data.data.status == 'rejected'
+        && request.resource.data.ownerUid == resource.data.ownerUid
+        && request.resource.data.data.ownerUid == resource.data.ownerUid
+        && request.resource.data.data.employeeId == resource.data.data.employeeId
+        && request.resource.data.data.fingerprint == resource.data.data.fingerprint
+        && attendanceValid(request.resource.data.data);
+      allow delete: if false;
+    }
+    match /attendanceEvidence/{id} {
+      allow get,list: if isAdmin() || (!isSupervisor() && ownsRecord());
+      allow create: if signedIn() && request.resource.data.ownerUid == request.auth.uid && !isSupervisor()
+        && request.resource.data.keys().hasOnly(['ownerUid','employeeId','date','name','mime','size','chunks','createdAt'])
+        && request.resource.data.employeeId is string && request.resource.data.date is string
+        && request.resource.data.name is string && request.resource.data.name.size() <= 140
+        && request.resource.data.mime in ['application/pdf','image/jpeg','image/png','image/webp']
+        && request.resource.data.size is int && request.resource.data.size > 0 && request.resource.data.size <= 2097152
+        && request.resource.data.chunks is int && request.resource.data.chunks > 0 && request.resource.data.chunks <= 14;
+      allow update,delete: if false;
+      match /chunks/{chunkId} {
+        allow get,list: if isAdmin() || (!isSupervisor() && isOwner(get(/databases/$(database)/documents/attendanceEvidence/$(id)).data.ownerUid));
+        allow create: if signedIn() && !isSupervisor() && request.resource.data.ownerUid == request.auth.uid
+          && request.resource.data.keys().hasOnly(['ownerUid','index','content'])
+          && getAfter(/databases/$(database)/documents/attendanceEvidence/$(id)).data.ownerUid == request.auth.uid
+          && !exists(/databases/$(database)/documents/attendanceEvidence/$(id))
+          && request.resource.data.index is int && request.resource.data.index >= 0
+          && request.resource.data.index < getAfter(/databases/$(database)/documents/attendanceEvidence/$(id)).data.chunks
+          && chunkId == string(request.resource.data.index)
+          && request.resource.data.content is string && request.resource.data.content.size() <= 200000;
+        allow update,delete: if false;
+      }
+    }
     function validPayrollRequest(id) {
       let d = request.resource.data.data;
       return createsOwnRecord() && id == request.auth.uid + '__' + d.id
         && d.ownerUid == request.auth.uid && d.status == 'pending'
         && d.get('holidayCents',0) == 0 && d.get('holidays',[]).size() == 0 && d.get('kind','') != 'holiday-supplement'
         && d.employeeId is string && d.employeeName is string
-        && (fixedSalary(d) ? validFixedSalary(d) : d.rate == 50) && d.totalSeconds is int && d.totalSeconds > 0 && d.totalMinutes is number && d.totalMinutes > 0
+        && (d.get('attendanceVersion',0) == 40 ? attendanceReport(d) : d.createdAt < 1796175600000 && d.get('attendanceExtraCents',0) == 0 && d.get('attendanceDeductionCents',0) == 0)
+        && (fixedSalary(d) ? validFixedSalary(d) : d.rate == 50) && d.totalSeconds is int && d.totalSeconds >= 0 && d.totalMinutes is number && d.totalMinutes >= 0 && (d.totalSeconds > 0 || fixedSalary(d) && d.get('attendanceVersion',0) == 40)
         && d.amount is number && d.amount >= 0
-        && d.allocations is list && d.allocations.size() > 0 && d.allocations.size() <= 20
+        && d.allocations is list && (d.allocations.size() > 0 || fixedSalary(d) && d.get('attendanceVersion',0) == 40) && d.allocations.size() <= 20
         && d.createdAt is number && d.updatedAt is number;
     }
     function samePayrollSelection() {
@@ -353,10 +425,17 @@ service cloud.firestore {
         && d.employeeId == r.data.employeeId && d.employeeName == r.data.employeeName
         && d.totalSeconds == r.data.totalSeconds && d.totalMinutes == r.data.totalMinutes
         && d.rate == r.data.rate && d.amount == r.data.amount
+        && d.get('attendanceVersion',0) == r.data.get('attendanceVersion',0)
+        && d.get('attendanceReviewId','') == r.data.get('attendanceReviewId','')
+        && d.get('attendanceFingerprint','') == r.data.get('attendanceFingerprint','')
+        && d.get('attendanceDeductionCents',0) == r.data.get('attendanceDeductionCents',0)
+        && d.get('attendanceExtraCents',0) == r.data.get('attendanceExtraCents',0)
         && d.get('holidayCents',0) == r.data.get('holidayCents',0) && d.get('holidays',[]) == r.data.get('holidays',[])
         && d.get('kind','') == r.data.get('kind','') && d.get('parentRequestId','') == r.data.get('parentRequestId','')
         && d.get('salaryMode','') == r.data.get('salaryMode','')
         && d.get('salaryWeekKey','') == r.data.get('salaryWeekKey','')
+        && d.get('weeklyAmount',0) == r.data.get('weeklyAmount',0)
+        && d.get('salaryWeekStart',0) == r.data.get('salaryWeekStart',0) && d.get('salaryWeekEnd',0) == r.data.get('salaryWeekEnd',0)
         && weeklyPaymentProof(d)
         && d.allocations == r.data.allocations
         && d.get('deductions',[]) == r.data.get('deductions',[])
@@ -509,15 +588,33 @@ service cloud.firestore {
     function inventoryCommit(id,e,b,a) {
       return e.id == id && e.ownerUid == request.auth.uid
         && e.beforeVersion == b.version && e.afterVersion == a.version && a.version == b.version + 1
-        && a.lastEventId == id && e.kind in ['source','add','count','prepare','unprepare','load','unload','waste','withdraw']
+        && a.lastEventId == id && e.kind in ['source','add','count','prepare','unprepare','load','unload','waste','withdraw','unify']
+        && unifiedInventoryProof(e,b,a)
         && e.detail is string && e.reason is string && e.reason.size() <= 400
         && (e.kind != 'waste' || e.reason.size() > 0)
         && (e.before == {'factory':b.factory,'car':b.car,'box':b.get('box',[0,0,0,0,0,0,0])} || e.before == {'factory':expanded(b.factory),'car':expanded(b.car),'box':expanded(b.get('box',[0,0,0,0,0,0,0]))})
         && e.after.factory == a.factory && e.after.car == a.car && e.after.box == a.get('box',[0,0,0,0,0,0,0]) && e.after.boxAway == a.get('boxAway',false)
         && stockMath(e.after.factory,e.before.factory,e.delta.factory)
         && (e.kind == 'count' || (a.get('reconciledFactoryAt',0) == b.get('reconciledFactoryAt',0) && a.get('reconciledBoxAt',0) == b.get('reconciledBoxAt',0)))
-        && a.get('boxAway',false) == (e.kind == 'load' ? true : e.kind == 'unload' ? false : b.get('boxAway',!sameStock(b.car,[0,0,0,0,0,0,0])))
+        && a.get('boxAway',false) == (a.get('inventoryMode','') == 'unified' ? false : e.kind == 'load' ? true : e.kind == 'unload' ? false : b.get('boxAway',!sameStock(b.car,[0,0,0,0,0,0,0])))
         && (request.auth.token.firebase.sign_in_provider != 'anonymous' || (a.get('boxAway',false) == b.get('boxAway',!sameStock(b.car,[0,0,0,0,0,0,0])) && sameStock(a.car,b.car) && (e.kind == 'prepare' || sameStock(a.box,b.get('box',[0,0,0,0,0,0,0])) || clockBoxWithdrawal(e,b,a))));
+    }
+    function unifiedInventoryProof(e,b,a) {
+      let z=[0,0,0,0,0,0,0,0,0,0,0,0,0];
+      return a.get('inventoryMode','') == b.get('inventoryMode','')
+        && (b.get('inventoryMode','') != 'unified' || (a.box == z && a.car == z && a.boxAway == false));
+    }
+    // El administrador ya puede ajustar existencias físicas. La suma se calcula en
+    // la transacción del cliente y conserva antes/después en este folio inmutable.
+    function unifyCommit(id,e,b,a) {
+      let z=[0,0,0,0,0,0,0,0,0,0,0,0,0];
+      return isAdmin() && id == 'unified-v40' && e.id == id && e.ownerUid == request.auth.uid
+        && b.get('inventoryMode','') != 'unified' && a.inventoryMode == 'unified'
+        && a.box == z && a.car == z && a.boxAway == false
+        && e.beforeVersion == b.version && e.afterVersion == a.version && a.version == b.version+1
+        && a.lastEventId == id && e.after.factory == a.factory && e.after.box == z && e.after.car == z
+        && a.get('reconciledFactoryAt',0) == b.get('reconciledFactoryAt',0)
+        && a.get('reconciledBoxAt',0) == b.get('reconciledBoxAt',0);
     }
     function validInventoryBalance() {
       let a = request.resource.data;
@@ -525,8 +622,8 @@ service cloud.firestore {
       return !exists(/databases/$(database)/documents/inventoryEvents/$(a.lastEventId))
         && e.afterVersion == a.version
         && e.after.factory == a.factory && e.after.car == a.car && e.after.box == a.get('box',[0,0,0,0,0,0,0]) && e.after.boxAway == a.get('boxAway',false)
-        && stockMath(e.after.car,e.before.car,e.delta.car)
-        && stockMath(e.after.box,e.before.box,e.delta.get('box',[0,0,0,0,0,0,0]));
+        && (e.kind == 'unify' || (stockMath(e.after.car,e.before.car,e.delta.car)
+          && stockMath(e.after.box,e.before.box,e.delta.get('box',[0,0,0,0,0,0,0]))));
     }
     match /inventoryBalances/{id} {
       allow read: if inventoryUser();
@@ -538,7 +635,9 @@ service cloud.firestore {
       allow read: if inventoryUser();
       allow create: if inventoryUser() && request.resource.data.id == id
         && request.resource.data.ownerUid == request.auth.uid
-        && inventoryCommit(id,request.resource.data,stockBefore(),getAfter(/databases/$(database)/documents/inventoryBalances/main).data)
+        && (request.resource.data.kind == 'unify'
+          ? unifyCommit(id,request.resource.data,get(/databases/$(database)/documents/inventoryBalances/main).data,getAfter(/databases/$(database)/documents/inventoryBalances/main).data)
+          : inventoryCommit(id,request.resource.data,stockBefore(),getAfter(/databases/$(database)/documents/inventoryBalances/main).data))
         && (request.resource.data.kind != 'withdraw' ||
           getAfter(/databases/$(database)/documents/employeeWithdrawals/$(id)).data.ownerUid == request.auth.uid);
       allow update, delete: if false;
