@@ -1,3 +1,15 @@
+# V41 · asistencia visible antes del reporte
+
+En Darkita → Horas y pagos aparece **Revisar asistencia / registrar falta**. También está al inicio de la selección del reporte, antes de las horas y descuentos. Se puede registrar la asistencia sin crear un reporte ni apartar sus horas.
+
+Selecciona el período y clasifica cada día. Una falta injustificada descuenta $250 para Sofía o $262.50 para Tania. Los feriados no descuentan. La situación médica requiere justificante y aprobación administrativa. Ausencias y días extra se envían a Administrador → Horas y pagos → Asistencia y días de trabajo; tras aprobar, la Darkita vuelve a revisar y genera su reporte. Las checadas incompletas requieren corrección antes de confirmar.
+
+El mensaje muestra el período confirmado, descuento por faltas y pago por días extra. Cambiar fechas solicita revisar el nuevo período. Cerrar la revisión permite abrirla nuevamente. Se conserva la validación final y la revisión aprobada se reutiliza sin duplicarla. Esta actualización no cambia importes de sueldo, reglas de Firebase ni reportes anteriores.
+
+Validación: sintaxis JavaScript y prueba de integración de la interfaz con DOM y Firebase simulado: acceso directo, cierre y reapertura, confirmación obligatoria, falta registrada sin generar reporte, aprobación pendiente, reutilización tras aprobar, descuentos de ambas personas, feriado, día extra, justificante obligatorio y checadas incompletas. No se probó contra datos de producción.
+
+---
+
 # V39 · Confirmación de ventas del dispositivo y Firebase
 
 Mi día permite comprobar y sincronizar las visitas de cada fecha con sus folios originales. Un registro rechazado ya no bloquea el envío de los posteriores. Se conservan los errores pendientes y las versiones más recientes del servidor. Sin cambios de inventario ni reglas. Ver LEEME-V39.txt.
