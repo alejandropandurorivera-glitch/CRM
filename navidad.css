@@ -1,1 +1,16 @@
 body{border-top:4px solid #226649;background-image:radial-gradient(ellipse at top right,#e7f2eb88,transparent 55%)}.darkis-history summary,.sale-auto-summary summary{cursor:pointer;padding:10px 2px;font-weight:650}.darkis-startup::after,body::after{content:"❄  ✧  ❄";position:fixed;right:.65rem;top:0;color:#986726;font-size:.78rem;letter-spacing:.3em;pointer-events:none;z-index:10000}.darkis-startup{background-color:#15543e!important}.sup-brand,.section-head{border-bottom:2px solid #b79a5e55}.coach-avatar{object-fit:cover;border-radius:50%}#anaCash{border-left:5px solid #226649;margin:1rem 0}.sup-brand img{border-radius:50%}
+
+/* Navidad: adornos separados de las fotos y del logo original. */
+html.darkis-starting .darkis-startup{background:radial-gradient(ellipse at 50% 38%,#299967,#16804b 56%,#0a5130)}
+.darkis-startup__stage::after,.suite-role-icon::after,.avatar:has(img)::after,.production-art::after,#heroAvatar:has(img)::after{
+ content:"";position:absolute;z-index:2;pointer-events:none;aspect-ratio:1.32;
+ background:radial-gradient(circle at 87% 43%,#fff8e8 0 8%,transparent 9%),linear-gradient(6deg,#fffaed 0 18%,#ad1934 19%,#e9484b 70%,#b11932);
+ clip-path:polygon(2% 77%,15% 45%,38% 12%,56% 3%,68% 4%,91% 35%,96% 40%,97% 49%,90% 56%,82% 55%,77% 49%,76% 40%,63% 27%,68% 79%,73% 82%,73% 96%,66% 100%,2% 92%,0 88%);transform:rotate(-9deg)
+}
+.darkis-startup__stage::after{width:44%;top:-2%;left:28%}
+.suite-role-icon,.avatar:has(img),.production-art,#heroAvatar:has(img){position:relative}
+.suite-role-icon::after,.avatar:has(img)::after,.production-art::after,#heroAvatar:has(img)::after{width:45%;left:20%;top:0}
+.holiday-gifts{font-size:clamp(24px,6vmin,38px);letter-spacing:.12em;margin:-1.15em 0 .1em;z-index:1}
+.suite-role-icon,.production-art{background-image:radial-gradient(ellipse at 50% 90%,#dbecdc,transparent 72%)}
+body{border-top:5px solid transparent;border-image:repeating-linear-gradient(115deg,#8b1830 0 12px,#fff1d0 12px 18px,#186340 18px 30px,#fff1d0 30px 36px) 1}
+img[src$="ana-rosa-navidad.jpg"]{object-fit:cover!important;object-position:50% 48%;border-radius:50%;aspect-ratio:1}

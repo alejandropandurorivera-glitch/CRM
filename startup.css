@@ -1,20 +1,20 @@
 /* Pantalla de entrada de la app. El menú conserva el logo original. */
 .darkis-startup{display:none}
-html.darkis-starting{background:#087eae}
+html.darkis-starting{background:#16804b}
 html.darkis-starting body{overflow:hidden}
-.darkis-starting .darkis-startup{position:fixed;inset:0;z-index:2147483000;display:grid;place-items:center;overflow:hidden;background:radial-gradient(ellipse at 50% 36%,#22a9d5 0%,#087eae 55%,#076891 100%);color:#fff;isolation:isolate;opacity:1;transition:opacity .42s ease,transform .42s ease}
+.darkis-starting .darkis-startup{position:fixed;inset:0;z-index:2147483000;display:grid;place-items:center;overflow:hidden;background:radial-gradient(ellipse at 50% 36%,#26b368 0%,#16804b 55%,#0b6f3d 100%);color:#fff;isolation:isolate;opacity:1;transition:opacity .42s ease,transform .42s ease}
 .darkis-startup::before,.darkis-startup::after{content:"";position:absolute;width:min(125vw,660px);aspect-ratio:1;border:1px solid #ffffff0b;border-radius:50%;z-index:-1;pointer-events:none}
 .darkis-startup::before{left:-74%;top:-9%;box-shadow:0 0 0 48px #ffffff03,0 0 0 96px #ffffff02}
 .darkis-startup::after{right:-81%;bottom:-23%;box-shadow:0 0 0 48px #ffffff03,0 0 0 96px #ffffff02}
 .darkis-startup__content{display:flex;align-items:center;flex-direction:column;position:relative;width:min(100%,480px);padding:28px 22px 30px;transform:translateY(-2vh)}
 .darkis-startup__stage{position:relative;display:grid;place-items:center;width:clamp(220px,76vw,330px);height:clamp(220px,76vw,330px)}
 .darkis-startup__halo{position:absolute;inset:15%;border:1px solid #ffffff28;border-radius:50%;background:radial-gradient(circle,#ffffff1f,transparent 73%);box-shadow:0 0 0 17px #ffffff05,0 0 55px #ffffff0a}
-.darkis-startup__cat{position:relative;width:100%;height:100%;object-fit:contain;filter:drop-shadow(0 16px 13px #01446935);animation:darkis-cat-arrive .75s cubic-bezier(.18,.8,.24,1) both}
+.darkis-startup__cat{position:relative;width:100%;height:100%;object-fit:contain;filter:drop-shadow(0 16px 13px #05492a35);animation:darkis-cat-arrive .75s cubic-bezier(.18,.8,.24,1) both}
 .darkis-startup__star{position:absolute;width:15px;height:15px;color:#fff0cb;animation:darkis-star 2.4s ease-in-out infinite}
 .darkis-startup__star--one{left:12%;top:24%;width:21px;height:21px;color:#ffb384;animation-delay:.1s;transform:rotate(12deg)}
 .darkis-startup__star--two{right:11%;top:35%;animation-delay:.6s}
 .darkis-startup__star--three{right:19%;bottom:17%;width:10px;height:10px;animation-delay:.3s}
-.darkis-startup__wordmark{position:relative;display:block;width:min(83vw,315px);height:auto;object-fit:contain;margin:-5px 0 0;filter:drop-shadow(0 5px 11px #003b541f);animation:darkis-word-arrive .65s .14s ease both}
+.darkis-startup__wordmark{position:relative;display:block;width:min(83vw,315px);height:auto;object-fit:contain;margin:-5px 0 0;filter:drop-shadow(0 5px 11px #043f211f);animation:darkis-word-arrive .65s .14s ease both}
 .darkis-startup__loading{display:flex;align-items:center;gap:7px;height:25px;margin:25px 0 0;opacity:.85}
 .darkis-startup__loading span{width:5px;height:5px;border-radius:50%;background:#fff;animation:darkis-dot 1.1s ease-in-out infinite}
 .darkis-startup__loading span:nth-child(2){animation-delay:.14s}.darkis-startup__loading span:nth-child(3){animation-delay:.28s}
@@ -28,10 +28,10 @@ html.darkis-starting body{overflow:hidden}
 @media(prefers-reduced-motion:reduce){.darkis-startup *{animation:none!important}.darkis-starting .darkis-startup{transition:none}}
 
 /* Darkisistema v22: mascota original protagonista y lettering propio. */
-.darkis-starting .darkis-startup{background:radial-gradient(ellipse at 50% 38%,#1599c0 0%,#087eae 57%,#05688f 100%)}
+.darkis-starting .darkis-startup{background:radial-gradient(ellipse at 50% 38%,#19a258 0%,#16804b 57%,#096f3b 100%)}
 .darkis-startup__stage{width:clamp(245px,80vw,350px);height:clamp(245px,80vw,350px)}
 .darkis-startup__halo{inset:9%;background:#fff6df12;border:1px solid #fff7df36;box-shadow:0 0 0 16px #fff7df06,0 0 0 40px #fff7df03}
-.darkis-startup__wordmark{width:min(89vw,370px);margin:-5px 0 0;filter:drop-shadow(0 6px 0 #00587538)}
+.darkis-startup__wordmark{width:min(89vw,370px);margin:-5px 0 0;filter:drop-shadow(0 6px 0 #045e2e38)}
 .darkis-startup__loading{margin-top:12px}.darkis-startup__loading span{background:#ffd8ae;width:6px;height:6px}
 .darkis-startup__content::before{display:none;content:none}
 @media(max-height:650px){.darkis-startup__stage{width:220px;height:220px}.darkis-startup__content::before{margin-bottom:8px}}
