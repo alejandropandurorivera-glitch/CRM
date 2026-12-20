@@ -43,7 +43,7 @@ function art(i,img,h){
  if(img)return '<img src="'+img+'" alt="'+h+'">'
  if(category==='Regalos'){
  const [x,w]=[[24,117],[170,116],[331,162],[539,155],[770,143],[946,109]][i]
- return '<svg class="art" aria-hidden="true" style="width:100%;overflow:hidden" viewBox="0 0 160 124"><svg x="'+((160-w)/2)+'" width="'+w+'" height="124" overflow="hidden"><image href="menu-tianguis.jpeg" x="-'+x+'" width="1069" height="356"/></svg>'
+ return '<svg class="art" aria-hidden="true" style="width:100%;overflow:hidden" viewBox="0 0 160 124"><svg x="'+((160-w)/2)+'" width="'+w+'" height="124" overflow="hidden"><image href="menu-tianguis.jpeg" x="-'+x+'" width="1069" height="356"/></svg></svg>'
  }
  if(category==='Brownies')return '<svg aria-hidden="true" class="art" style="width:100%" viewBox="0 0 120 100"><path fill="#532817" d="M15 46L60 25 105 44V66L58 86 15 65Z"/><path fill="#813f25" d="M15 46L58 64V86L15 65Z"/><path fill="#ac633c" d="M15 46L60 25 105 44 58 64Z"/><path stroke="#61311e" fill="none" stroke-width="3" d="M33 38L52 44 48 50 66 60M72 30L65 39 80 42 85 52"/><path fill="#442014" d="M32 45l8-2 5 5-8 2M55 32l6 3-5 4-6-4M65 48l8-2 4 5-8 2"/></svg>'
  const icon={'Café':'☕','Chocolate':'🍫'}[category]
@@ -132,8 +132,8 @@ $('charge').onclick=()=>save(false)
 
 const requested=new URLSearchParams(location.search).get('vendedor')
 const choice=['0','1'].includes(requested)?Number(requested):null
-document.querySelectorAll('[data-person]').forEach(b=>b.onclick=()=>location.href='tianguis.html?v=47&vendedor='+b.dataset.person)
-$('switch').onclick=()=>location.href='tianguis.html?v=47'
+document.querySelectorAll('[data-person]').forEach(b=>b.onclick=()=>location.href='tianguis.html?v=48&vendedor='+b.dataset.person)
+$('switch').onclick=()=>location.href='tianguis.html?v=48'
 $('reset').onclick=()=>{if(practice&&confirm('¿Borrar las ventas y cortes de práctica de ambos vendedores en esta pestaña?')){sessionStorage.removeItem(localKey);location.reload()}}
 $('google').onclick=async()=>{
  const provider=new GoogleAuthProvider()
