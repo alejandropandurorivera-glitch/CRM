@@ -1,6 +1,6 @@
   const CONFIG={apiKey:'AIzaSyAzpjktTdrIBt-I89ZX98icGEMmhluXlo8',authDomain:'darkis-brownies.firebaseapp.com',projectId:'darkis-brownies',storageBucket:'darkis-brownies.firebasestorage.app',messagingSenderId:'66959378357',appId:'1:66959378357:web:a059509bea57560a243bfc'};
 import {initializeApp} from 'https://www.gstatic.com/firebasejs/12.19.0/firebase-app.js'
-import {getAuth,onAuthStateChanged} from 'https://www.gstatic.com/firebasejs/12.19.0/firebase-auth.js'
+import {getAuth,onAuthStateChanged,GoogleAuthProvider,signInWithPopup} from 'https://www.gstatic.com/firebasejs/12.19.0/firebase-auth.js'
 import {getFirestore,collection,doc,onSnapshot,runTransaction,serverTimestamp} from 'https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore.js'
 const app=initializeApp(CONFIG,'darkis-shared-v12'),auth=getAuth(app),db=getFirestore(app)
 const box=collection(db,'users','tianguis-navidad-2026','cuts')
@@ -17,6 +17,19 @@ const date=()=>Number(new Intl.DateTimeFormat('sv-SE',{timeZone:'America/Mexico_
 const sum=(xs,f)=>xs.reduce((a,x)=>a+f(x),0)
 const row=(a,b)=>'<div class="row"><span>'+a+'</span><b>'+b+'</b></div>'
 const esc=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;')
+const practice=date()<22
+const localKey='darkis.tianguis.ensayo.2026'
+function readPractice(){return JSON.parse(sessionStorage.getItem(localKey)||'{}')}
+function writePractice(d,close,fee,sale){
+ const next=readPractice(),prev=next[key(d)]||{sales:[]}
+ if(fee!=null)next.fee={amount:fee}
+ else{
+ if(prev.closed)throw Error()
+ next[key(d)]={sales:close?prev.sales:[...prev.sales,sale],closed:close}
+ }
+ sessionStorage.setItem(localKey,JSON.stringify(next))
+ store=next
+}
 let day=Math.min(25,Math.max(22,date())),seller,store={},busy=false,cart=[],category='Regalos',card=false,stop,uid
 const key=(d=day,s=seller)=>d+'-'+s
 const shift=(d,s)=>store[key(d,s)]||{sales:[]}
@@ -66,16 +79,16 @@ function balance(sales,actual){
 function render(){
  const today=date(),mine=shift(day,seller),daily=people.flatMap((_,i)=>shift(day,i).sales)
  buttons('days',days.map(d=>d+' dic'),day-22,i=>{day=days[i];render()})
- $('sale').hidden=day!==today||!!mine.closed
+ $('sale').hidden=(!practice&&day!==today)||!!mine.closed
  ticket()
  const b=balance(mine.sales)
- $('cut').innerHTML='<h2>'+people[seller]+' · '+day+' dic</h2>'+(mine.closed?'✓ Corte guardado':day!==today?'Consulta · ventas solo el día correspondiente':'Turno abierto')+
+ $('cut').innerHTML='<h2>'+people[seller]+' · '+day+' dic</h2>'+(mine.closed?'✓ Corte guardado':practice?"Práctica · turno abierto":day!==today?'Consulta · ventas solo el día correspondiente':'Turno abierto')+
  row('Efectivo a dejar en caja','<strong>'+money(b.gross-b.credit)+'</strong>')+row(b.count+' vouchers a guardar',money(b.credit))+row('Mis ventas',money(b.gross))+row('Mi comisión al cierre · 10%',money(b.gross/10))+
- (!mine.closed&&day<=today?'<button class="pay" id="close">Generar corte del día</button>':'')+
+ (!mine.closed&&(practice||day<=today)?'<button class="pay" id="close">Generar corte del día</button>':'')+
  '<details><summary>Ventas del día · ambos vendedores · '+money(balance(daily).gross)+'</summary>'+people.map((name,i)=>'<h3>'+name+' · '+money(balance(shift(day,i).sales).gross)+(shift(day,i).closed?' ✓':'')+'</h3>'+shift(day,i).sales.map((x,j)=>row('#'+(j+1)+' · '+(x.card?'Tarjeta':'Efectivo')+'<small>'+x.items.map(t=>t.qty+' × '+esc(t.name)).join(', ')+'</small>',money(x.amount))).join('')).join('')+'</details>'
  if($('close'))$('close').onclick=()=>save(true)
  const all=days.flatMap(d=>people.flatMap((_,i)=>shift(d,i).sales)),full=balance(all,store.fee?.amount)
- const done=today>25||today===25&&people.every((_,i)=>shift(25,i).closed)
+ const done=practice||today>25||today===25&&people.every((_,i)=>shift(25,i).closed)
  $('summary').innerHTML='<h2>Reparto '+(done?'del evento':'provisional')+' · 22–25 dic</h2>'+row('Venta total',money(full.gross))+row('Darkis',money(full.dark))+row('Tribuna Studio',money(full.trib))+people.map((n,i)=>row(n+' · 10% personal',money(sum(days,d=>balance(shift(d,i).sales).gross)/10))).join('')+row(store.fee?'Terminal · real':'Terminal · estimada 4.06%',money(full.fee))+'<small>La comisión de cada vendedor se descuenta al repartir. El cargo de la terminal se divide según las ventas con tarjeta de cada marca.</small>'+(done&&full.credit?'<button id="fee">Confirmar cargo total de terminal</button>':'')
  if($('fee'))$('fee').onclick=()=>{
  const v=prompt('Cargo real de la terminal en pesos por los cuatro días')
@@ -88,10 +101,12 @@ async function save(close,fee){
  if(busy)return
  const d=day,ref=doc(box,fee!=null?'fee':key()),expected=shift(d,seller).sales.length
  const sale={items:cart,amount:total(cart),trib:total(cart.filter(x=>x.jersey)),card,uid,at:Date.now()}
- if(!confirm(fee!=null?'¿Guardar cargo de '+money(fee)+'?':close?'¿Cerrar tu turno del '+d+'? Ya no podrás agregar ventas.':'¿Registrar '+money(sale.amount)+(card?' con tarjeta? Guarda el voucher.':' en efectivo?')))return
+ if(practice!==(date()<22))return location.reload()
+ if(!confirm((practice?'PRÁCTICA · ':'')+(fee!=null?'¿Guardar cargo de '+money(fee)+'?':close?'¿Cerrar tu turno del '+d+'? Ya no podrás agregar ventas.':'¿Registrar '+money(sale.amount)+(card?' con tarjeta? Guarda el voucher.':' en efectivo?'))))return
  busy=true;main.inert=true
  try{
- await runTransaction(db,async tx=>{
+ if(practice)writePractice(d,close,fee,sale)
+ else await runTransaction(db,async tx=>{
  const prev=(await tx.get(ref)).data()||{sales:[]}
  if(auth.currentUser?.uid!==uid)throw Error()
  if(fee!=null){tx.set(ref,{amount:fee,uid,updated:serverTimestamp()});return}
@@ -104,14 +119,35 @@ async function save(close,fee){
  finally{busy=false;main.inert=false;render()}
 }
 $('charge').onclick=()=>save(false)
-onAuthStateChanged(auth,user=>{
+
+const requested=new URLSearchParams(location.search).get('vendedor')
+const choice=['0','1'].includes(requested)?Number(requested):null
+document.querySelectorAll('[data-person]').forEach(b=>b.onclick=()=>location.href='tianguis.html?v=46&vendedor='+b.dataset.person)
+$('switch').onclick=()=>location.href='tianguis.html?v=46'
+$('reset').onclick=()=>{if(practice&&confirm('¿Borrar las ventas y cortes de práctica de ambos vendedores en esta pestaña?')){sessionStorage.removeItem(localKey);location.reload()}}
+$('google').onclick=async()=>{
+ const provider=new GoogleAuthProvider()
+ provider.setCustomParameters({prompt:'select_account'})
+ try{await signInWithPopup(auth,provider)}catch{$('msg').textContent='No se completó el inicio de sesión.'}
+}
+function openSeller(){
+ $('choose').hidden=true;$('mode').hidden=false;$('reset').hidden=!practice
+ $('notice').textContent=practice?'🎄 Práctica · Solo en esta pestaña. Los tickets y cortes no afectan la caja real.':'Caja real · '+people[seller]
+ $('msg').textContent=''
+ $('who').textContent=people[seller]
+ catalog()
+}
+if(choice===null){
+ $('choose').hidden=false
+ $('msg').textContent=practice?'Práctica disponible para ambos perfiles. La caja real abre el 22 de diciembre.':'Selecciona tu perfil y usa tu cuenta Google.'
+}else if(practice){
+ seller=choice;uid='practica';store=readPractice();openSeller();main.hidden=false;render()
+}else onAuthStateChanged(auth,user=>{
  stop?.();main.hidden=true;cart=[];store={}
  uid=user?.uid
  seller=['alex.pa.police@gmail.com','alejandropandurorivera@gmail.com'].includes(user?.email?.toLowerCase())?0:user?.email?.toLowerCase()==='pandurojp@gmail.com'?1:-1
- if(seller<0||!user.emailVerified){$('msg').textContent='Entra desde Administración con la cuenta de Alejandro o Juan Pablo.';return}
- $('who').textContent=people[seller]
- $('back').href='administrador.html'+(seller?'':'?perfil=alejandro')
- catalog()
+ $('mode').hidden=true;$('choose').hidden=false;$('google').hidden=false; if(seller!==choice||!user.emailVerified){$('msg').textContent='Entra desde Administración con la cuenta de Alejandro o Juan Pablo.';return}
+ openSeller()
  stop=onSnapshot(box,{includeMetadataChanges:true},snap=>{
  if(snap.metadata.hasPendingWrites)return
  main.hidden=snap.metadata.fromCache
@@ -122,4 +158,4 @@ onAuthStateChanged(auth,user=>{
  },()=>{main.hidden=true;$('msg').textContent='No se pudo verificar el acceso. Vuelve a Administración.'})
 })
 let last=date()
-setInterval(()=>{if(date()!==last&&!busy&&!main.hidden){last=date();day=Math.max(22,Math.min(25,last));render()}},15000)
+setInterval(()=>{if(practice!==(date()<22))return location.reload();if(date()!==last&&!busy&&!main.hidden){last=date();day=Math.max(22,Math.min(25,last));render()}},15000)
