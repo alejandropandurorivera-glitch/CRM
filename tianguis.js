@@ -6,7 +6,7 @@ const app=initializeApp(CONFIG,'darkis-shared-v12'),auth=getAuth(app),db=getFire
 const box=collection(db,'users','tianguis-navidad-2026','cuts')
 const people=['Alejandro','Juan Pablo'],days=[22,23,24,25]
 const menu={
-'Regalos':[['Six Pack',185,'6 brownies surtidos'],['Darkis Bites',75,'8 baby brownies'],['Baby Brownies Party Box',145,'20 baby surtidos'],['Biggie Baby Brownies Party Box',290,'48 baby surtidos'],['Frasquito navideño',155,'12 baby brownies'],['Brownie pop',23,'Sabor a elegir']],
+'Regalos':[['Six Pack',185,'6 brownies surtidos'],['Darkis Bites',75,'8 baby brownies'],['Baby Brownies Party Box',145,'20 baby surtidos'],['Biggie Baby Brownies Party Box',290,'48 baby surtidos'],['Frasquito navideño',155,'12 baby brownies']],
 'Brownies':['Clásico','Red Velvet','Oreo','M&M’s','Chocolate Intenso'].map(n=>['Brownie '+n,30]),
 'Café':[['Espresso sencillo',30],['Espresso doble',35],['Espresso cortado',40],['Americano',40],['Flat white',55],['Latte',55],['Capuchino',55]],
 'Chocolate':[['Amargo Turín',48],['Semi Turín',36],['Blanco Turín',42],['M&M’s',49]].map(([n,p])=>['Chocolate '+n,p,'100 g']),
@@ -39,8 +39,8 @@ function buttons(id,items,active,fn){
  b.onclick=()=>{if(!busy)fn(i)};return b
  }))
 }
-const photos=["darkis-0.webp","darkis-1.webp","darkis-2.webp","darkis-3.webp","darkis-4.webp","darkis-5.png","darkis-6.webp","darkis-7.png","darkis-8.png","darkis-9.png","darkis-10.png","darkis-11.png","darkis-12.png","darkis-13.png","darkis-14.jpeg","darkis-15.webp"]
-const catalogPhotos={'Regalos':[10,11,12,13,14,15],'Brownies':[0,1,2,3,4],'Café':[5,5,5,5,5,6,5],'Chocolate':[7,8,9]}
+const photos=["darkis-0.webp","darkis-1.webp","darkis-2.webp","darkis-3.webp","darkis-4.webp","darkis-5.png","darkis-6.webp","darkis-7.png","darkis-8.png","darkis-9.png","darkis-10.png","darkis-11.png","darkis-12.png","darkis-13.png","darkis-14.jpeg","mms.jpg"]
+const catalogPhotos={'Regalos':[10,11,12,13,14],'Brownies':[0,1,2,3,4],'Café':[5,5,5,5,5,5,5],'Chocolate':[7,8,9,15]}
 function art(i,img,h){
  if(img)return '<img src="'+img+'" alt="'+h+'">'
  const id=catalogPhotos[category]?.[i]
@@ -54,11 +54,7 @@ function catalog(){
  const list=menu[category]
  buttons('products',list.map(([n,p,h,img],i)=>art(i,img,h)+n+'<small>'+(h||'')+'</small><b>$'+p+'</b>'),-1,i=>{
  const [name,p]=list[i],extra=$('syrup')?.value
- if(name==='Brownie pop'){
- const flavor=prompt('Sabor del brownie pop')?.trim()
- if(!flavor)return
- add(name+' · '+flavor.slice(0,40),p)
- }else add(name+(extra?' + '+extra:''),p+(extra?15:0))
+ add(name+(extra?' + '+extra:''),p+(extra?15:0))
  if(extra)$('syrup').value=''
  })
  if($('syrup'))$('products').before($('extra'))
@@ -70,12 +66,31 @@ function add(name,p){
  ticket()
 }
 const total=xs=>sum(xs,x=>x.price*x.qty)
+function updateChange(){
+ const raw=$('received').value.trim().replace(',','.')
+ const paid=/^\d{1,8}(\.\d{1,2})?$/.test(raw)?Math.round(Number(raw)*100):null
+ const diff=paid-total(cart)
+ const active=!card&&!!raw
+ $('change').textContent=!active?'':paid===null?'Revisa la cantidad':diff<0?'Faltan '+money(-diff):'Cambio '+money(diff)
+ $('change').style.color=active&&(paid===null||diff<0)?'#a03525':'#10523f'
+ $('charge').disabled=busy||!cart.length||(active&&(paid===null||diff<0))
+ return active&&diff>=0?money(diff):''
+}
+$('received').oninput=updateChange
+buttons('bills',['$500','$200','$100','$50','Otra cantidad'],-1,i=>{
+ $('received').value=['500','200','100','50',''][i]
+ if(i===4)$('received').focus()
+ updateChange()
+})
 function ticket(){
  $('lines').innerHTML=cart.map(x=>'<div class="row"><span>'+esc(x.name)+'<small>'+money(x.price*x.qty)+'</small></span><button>−</button>'+x.qty+'<button>+</button></div>').join('')||'Elige un producto'
  $('lines').querySelectorAll('button').forEach((b,i)=>b.onclick=()=>{if(!busy){cart[i>>1].qty+=i%2?1:-1;cart=cart.filter(x=>x.qty);ticket()}})
  buttons('methods',['Efectivo','Tarjeta'],+card,i=>{card=!!i;ticket()})
  $('charge').textContent='Registrar '+money(total(cart))
- $('charge').disabled=busy||!cart.length
+
+ $('cash').hidden=card||!cart.length
+ if(card||!cart.length)$('received').value=''
+ updateChange()
  $('jump').textContent=cart.length?'Ver ticket · '+money(total(cart)):''
 }
 function balance(sales,actual){
@@ -97,7 +112,7 @@ function render(){
  if($('close'))$('close').onclick=()=>save(true)
  const all=days.flatMap(d=>people.flatMap((_,i)=>shift(d,i).sales)),full=balance(all,store.fee?.amount)
  const done=practice||today>25||today===25&&people.every((_,i)=>shift(25,i).closed)
- $('summary').innerHTML='<h2>Reparto '+(done?'del evento':'provisional')+' · 22–25 dic</h2>'+row('Venta total',money(full.gross))+row('Darkis',money(full.dark))+row('Tribuna Studio',money(full.trib))+people.map((n,i)=>row(n+' · 10% personal',money(sum(days,d=>balance(shift(d,i).sales).gross)/10))).join('')+row(store.fee?'Terminal · real':'Terminal · estimada 4.06%',money(full.fee))+'<small>La comisión de cada vendedor se descuenta al repartir. El cargo de la terminal se divide según las ventas con tarjeta de cada marca.</small>'+(done&&full.credit?'<button id="fee">Confirmar cargo total de terminal</button>':'')
+ $('summary').innerHTML='<h2>Reparto '+(done?'del evento':'provisional')+' · 22–25 dic</h2>'+row('Venta total',money(full.gross))+row('Darkis',money(full.dark))+row('Tribuna Studio',money(full.trib))+people.map((n,i)=>row(n+' · 10% personal',money(sum(days,d=>balance(shift(d,i).sales).gross)/10))).join('')+row(store.fee?'Terminal · real':'Terminal',money(full.fee))+(done&&full.credit?'<button id="fee">Confirmar cargo total de terminal</button>':'')
  if($('fee'))$('fee').onclick=()=>{
  const v=prompt('Cargo real de la terminal en pesos por los cuatro días')
  if(v===null)return
@@ -121,8 +136,8 @@ async function save(close,fee){
  if(prev.closed||prev.sales.length!==expected||(!close&&(date()!==d||!sale.amount))||date()<d)throw Error()
  tx.set(ref,{sales:close?prev.sales:[...prev.sales,sale],closed:close,uid,updated:serverTimestamp()})
  })
- if(fee==null){cart=[];card=false}
- $('msg').textContent=close?'Corte guardado':fee!=null?'Cargo actualizado':'Venta registrada · '+money(sale.amount)
+ const change=fee==null&&!close?updateChange():'';if(fee==null){cart=[];card=false}
+ $('msg').textContent=close?'Corte guardado':fee!=null?'Cargo actualizado':'Venta registrada · '+money(sale.amount)+(change?' · Cambio '+change:'')
  }catch{alert('No se confirmó el registro. Revisa las ventas, la fecha y tu conexión antes de reintentar.')}
  finally{busy=false;main.inert=false;render()}
 }
@@ -130,8 +145,8 @@ $('charge').onclick=()=>save(false)
 
 const requested=new URLSearchParams(location.search).get('vendedor')
 const choice=['0','1'].includes(requested)?Number(requested):null
-document.querySelectorAll('[data-person]').forEach(b=>b.onclick=()=>location.href='tianguis.html?v=49&vendedor='+b.dataset.person)
-$('switch').onclick=()=>location.href='tianguis.html?v=49'
+document.querySelectorAll('[data-person]').forEach(b=>b.onclick=()=>location.href='tianguis.html?v=50&vendedor='+b.dataset.person)
+$('switch').onclick=()=>location.href='tianguis.html?v=50'
 $('reset').onclick=()=>{if(practice&&confirm('¿Borrar las ventas y cortes de práctica de ambos vendedores en esta pestaña?')){sessionStorage.removeItem(localKey);location.reload()}}
 $('google').onclick=async()=>{
  const provider=new GoogleAuthProvider()
@@ -167,3 +182,4 @@ if(choice===null){
 })
 let last=date()
 setInterval(()=>{if(practice!==(date()<22))return location.reload();if(date()!==last&&!busy&&!main.hidden){last=date();day=Math.max(22,Math.min(25,last));render()}},15000)
+

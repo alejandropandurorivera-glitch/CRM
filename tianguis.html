@@ -17,12 +17,18 @@
 #products img.photo-12,#products img.photo-13{object-fit:cover}
 #products img.photo-5,#products img.photo-10,#products img.photo-14{aspect-ratio:1;object-fit:cover}
 #products img.photo-10{object-fit:contain}
+
+#products button img{width:100%;height:auto;aspect-ratio:1;object-fit:cover;object-position:center}
+#products button img.product-photo{object-fit:cover}
+#bills button{padding:9px 6px;flex:auto}
+#received{width:100%}
+#change{font-weight:700;font-size:20px;margin-top:8px}
 </style>
 <header><a href="index.html" id="back">← Inicio</a><h1>Tianguis navideño 🎄</h1>22 – 25 diciembre 2026 · <span id="who">Darkis</span></header>
 <section id="choose" hidden><h2>¿Quién vende?</h2><nav><button data-person="1"><span class="portrait"><img src="avatar-juan-pablo.jpg" alt=""></span>Juan Pablo</button><button data-person="0"><span class="portrait"><img src="avatar-alejandro.jpg" alt=""></span>Alejandro</button></nav><button id="google" hidden>Entrar con otra cuenta Google</button></section>
 <div id="mode" hidden><button id="switch">Cambiar vendedor</button> <button id="reset" hidden>Reiniciar práctica</button><p id="notice"></p></div>
 <div id="msg" role="status">Conectando con Darkis…</div>
 <main hidden><nav id="days"></nav><div id="sale"><section><h2>Nueva venta</h2><nav id="tabs"></nav><div id="products" class="grid"></div><div id="extra"></div><a href="#ticket" id="jump"></a></section>
-<aside id="ticket"><h2>Mi ticket</h2><div id="lines"></div><nav id="methods"></nav><button class="pay" id="charge"></button></aside></div>
+<aside id="ticket"><h2>Mi ticket</h2><div id="lines"></div><nav id="methods"></nav><div id="cash" hidden><label for="received">Efectivo recibido</label><nav id="bills"></nav><input type="text" inputmode="decimal" id="received" placeholder="Otra cantidad" autocomplete="off"><div id="change" role="status"></div></div><button class="pay" id="charge"></button></aside></div>
 <section id="cut"></section><section id="summary"></section></main>
-<script type="module" src="tianguis.js?v=49"></script></html>
+<script type="module" src="tianguis.js?v=50"></script></html>
