@@ -1,0 +1,62 @@
+<!doctype html><html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Conciliar descuentos</title>
+<style>body{max-width:800px;margin:auto;padding:20px;font:16px system-ui;color:#164535}label,p{display:block;padding:12px;background:#f3f6f2}button,select{padding:10px}</style>
+<a href="administrador.html">Administración</a><h1>Conciliar descuentos</h1>
+<p id="status">Verificando acceso…</p><div id="list"></div>
+<select id="mode"><option>Conciliado fuera de nómina</option><option>Aguinaldo</option><option>Próximo corte</option></select>
+<button disabled id="apply">Aplicar selección</button>
+<script type="module">
+  const CONFIG={apiKey:'AIzaSyAzpjktTdrIBt-I89ZX98icGEMmhluXlo8',authDomain:'darkis-brownies.firebaseapp.com',projectId:'darkis-brownies',storageBucket:'darkis-brownies.firebasestorage.app',messagingSenderId:'66959378357',appId:'1:66959378357:web:a059509bea57560a243bfc'};
+import {initializeApp} from 'https://www.gstatic.com/firebasejs/12.19.0/firebase-app.js'
+import {getAuth,onAuthStateChanged,GoogleAuthProvider,signInWithPopup} from 'https://www.gstatic.com/firebasejs/12.19.0/firebase-auth.js'
+import {getFirestore,collection,getDocs,doc,onSnapshot,runTransaction,serverTimestamp} from 'https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore.js'
+const app=initializeApp(CONFIG,'darkis-shared-v12'),auth=getAuth(app),db=getFirestore(app)
+const $=id=>document.getElementById(id),show=x=>$('status').textContent=x
+const read=async name=>(await getDocs(collection(db,name))).docs.map(x=>({...x.data().data,key:x.id}))
+onAuthStateChanged(auth,async user=>{
+ $('list').replaceChildren();$('apply').disabled=true
+ if(!user)return show('Inicia sesión en Administración.')
+ try{
+ const [rows,claims,requests]=await Promise.all(['employeeWithdrawals','payrollDeductionClaims','payrollRequests','payrollAdjustments'].map(read))
+ const selected=[]
+ for(const d of rows){
+ const paid=claims.find(c=>c.key===d.key)?.paidCents||0
+ if(paid>=d.amountCents)continue
+ const pending=requests.filter(r=>r.status==='pending'&&r.deductions?.some(x=>x.id===d.key))
+ const label=document.createElement('label'),input=document.createElement('input')
+ input.type='checkbox'
+ label.append(input,' '+[d.employeeName,d.date,d.pieces+' piezas','$'+(d.amountCents-paid)/100,d.description,...pending.map(r=>'Reservado en '+r.id.slice(-8))].join(' · '))
+ $('list').append(label);selected.push({input,d,paid,pending})
+ }
+ show('Saldos pendientes · '+selected.length)
+ $('apply').disabled=false
+ $('apply').onclick=async()=>{
+ const chosen=selected.filter(x=>x.input.checked),mode=$('mode').value,external=$('mode').selectedIndex===0
+ if(!chosen.length||!confirm(mode+' · '+chosen.length+' registros · $'+chosen.reduce((n,x)=>n+x.d.amountCents-x.paid,0)/100+' ¿Continuar?'))return
+ $('apply').disabled=true
+ try{
+ await runTransaction(db,async tx=>{
+ const writes=[]
+ for(const {d,paid,pending} of chosen){
+ const ref=doc(db,'employeeWithdrawals',d.key),claim=doc(db,'payrollDeductionClaims',d.key)
+ const current=(await tx.get(ref)).data().data,old=(await tx.get(claim)).data()?.data
+ if(current.id!==d.key||current.ownerUid!==d.ownerUid||current.amountCents!==d.amountCents||(old?.paidCents||0)!==paid||current.description!==d.description)throw Error('Actualiza la consulta')
+ const audit={mode,by:user.uid,at:Date.now(),before:paid,previous:d.description||'',reserved:pending.map(x=>x.id)}
+ if(external){
+ if(!d.pieces||d.otherCents)throw Error('Solo retiros de producto')
+ const requestId=pending[0]?.id||'external-'+d.key
+ writes.push(()=>tx.set(claim,{ownerUid:d.ownerUid,updatedAt:serverTimestamp(),data:{...old,id:d.key,requestId,lastRequestId:requestId,amountCents:d.amountCents,paidCents:d.amountCents,reconciliation:audit}}))
+ }else{
+ if(d.kind!=='adminDeduction'||pending.length)throw Error('Revisa el reporte pendiente')
+ writes.push(()=>tx.update(ref,{'data.description':mode+' · '+d.cause,'data.updatedAt':Date.now()}))
+ }
+ const log=doc(collection(db,'users','admin-reconciliation','cuts'))
+ writes.push(()=>tx.set(log,{...audit,source:d.key,amount:d.amountCents-paid,createdAt:serverTimestamp()}))
+ }
+ writes.forEach(fn=>fn())
+ })
+ location.reload()
+ }catch(e){show(e.message);$('apply').disabled=false}
+ }
+ }catch(e){show(e.message)}
+})
+</script></html>
