@@ -10,7 +10,7 @@ const menu={
 'Brownies':['Clásico','Red Velvet','Oreo','M&M’s','Chocolate Intenso'].map(n=>['Brownie '+n,30]),
 'Café':[['Espresso sencillo',30],['Espresso doble',35],['Espresso cortado',40],['Americano',40],['Flat white',55],['Latte',55],['Capuchino',55]],
 'Chocolate':[['Amargo Turín',48],['Semi Turín',36],['Blanco Turín',42],['M&M’s',49]].map(([n,p])=>['Chocolate '+n,p,'100 g']),
-'Jerseys':[['Aficionado',450,'Escudo bordado','bordado.png'],['Jugador',500,'Escudo termosellado','termosellado.png']]}
+'Jerseys':[]}
 const $=id=>document.getElementById(id),main=document.querySelector('main')
 const money=c=>(c/100).toLocaleString('es-MX',{style:'currency',currency:'MXN'})
 const date=()=>Number(new Intl.DateTimeFormat('sv-SE',{timeZone:'America/Mexico_City'}).format(new Date()).replaceAll('-',''))-20261200
@@ -47,10 +47,87 @@ function art(i,img,h){
  if(id==null)return '<span class="art" aria-hidden="true">🍫</span>'
  return '<img class="product-photo photo-'+id+'" src="'+photos[id]+'" decoding="async" alt="">'
 }
+const shirts=[
+['Alavés',0,'2XL'],
+['América amarilla 2025',7,'S M'],
+['América amarilla 2026',0,'L'],
+['América azul temporada pasada',12,'XL'],
+['América portero gris con verde',17,'M XL'],
+['Arsenal crema',0,'L'],
+['Atlas local 2026',23,'L'],
+['Barça dorada',0,'S M M XL XL'],
+['Barcelona morada',28,'L'],
+['Barcelona local Ed Sheeran',16,'XL'],
+['Chelsea local',0,'XL 2XL'],
+['Chelsea Total 90',27,'M'],
+['Chivas local Puma 2025',19,'M L'],
+['Chivas local Nike 2026',0,'XL 2XL XL XL L'],
+['Chivas negra 2026',0,'L XL'],
+['City negra',26,'XL XL'],
+['Cruz Azul blanca temporada pasada',8,'S'],
+['Cruz Azul local',6,'L'],
+['Cruz Azul local temporada pasada',0,'S'],
+['Madrid azul',21,'L XL 2XL 2XL'],
+['Madrid local',14,'S L L XL XL 2XL 2XL'],
+['México Dragon Ball',3,'L'],
+['Miami menta',10,'XL'],
+['Monterrey negra',1,'L'],
+['Napoli local Ed. Mar',22,'S M 2XL'],
+['Newcastle local',2,'S M L XL 2XL'],
+['Real Madrid azul marino',11,'L'],
+['Real Madrid gris temporada pasada',24,'2XL'],
+['Real Madrid naranja temporada pasada',0,'L L-Mbappé XL'],
+['Sudáfrica local Mundial',0,'L'],
+['Toluca local',25,'2XL S L XL 2XL'],
+['United azul temporada pasada',9,'L'],
+['United blanca/morado',18,'S M L XL 2XL']
+]
+const stock={}
+shirts.forEach(([name,img,sizes])=>sizes.split(' ').forEach(size=>{
+ const id=name+' · '+size
+ stock[id]=(stock[id]||0)+1
+}))
+function available(data,basket=[]){
+ const left={...stock}
+ function subtract(item){if(item.sku in left)left[item.sku]-=item.qty}
+ for(const d of days)for(const i of [0,1])for(const sale of data[key(d,i)]?.sales||[])sale.items.forEach(subtract)
+ basket.forEach(subtract)
+ return left
+}
+function jerseyList(){
+ const left=available(store,cart)
+ const qty=i=>[...new Set(shirts[i][2].split(' '))].map(size=>[size,left[shirts[i][0]+' · '+size]])
+ $('extra').innerHTML='<strong>'+sum(Object.values(left),v=>v)+' disponibles</strong> · 33 modelos<br><input id="searchShirt" type="search" placeholder="Buscar equipo o modelo" aria-label="Buscar modelo">'
+ $('products').before($('extra'))
+ const norm=v=>v.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase()
+ buttons('products',shirts.map(([name,img],i)=>{
+ const sizes=qty(i).filter(x=>x[1]>0)
+ return (img?'<img class="shirt" src="tribuna-'+img+'.jpg" alt="">':'<span class="art">👕</span>')+name+'<small>'+ (sizes.map(([s,n])=>s+' × '+n).join(' · ')||'Agotada')+'</small><b>$450 / $500</b>'
+ }),-1,i=>{
+ const name=shirts[i][0],dialog=$('chooseSize')
+ $('model').textContent=name
+ $('sizes').innerHTML=qty(i).filter(x=>x[1]>0).map(([s,n])=>'<option value="'+s+'">'+s+' · '+n+' disponibles</option>').join('')
+ if(!$('sizes').value)return
+ dialog.querySelectorAll('[data-price]').forEach(b=>b.onclick=()=>{
+ const sku=name+' · '+$('sizes').value
+ dialog.close()
+ if(!(available(store,cart)[sku]>0))return alert('Talla agotada')
+ add(sku+' · '+b.dataset.type,Number(b.dataset.price),sku)
+ })
+ dialog.showModal()
+ })
+ const filter=()=>Array.from($('products').children).forEach((b,i)=>{
+ b.disabled=!qty(i).some(x=>x[1]>0)
+ b.style.display=norm(shirts[i][0]).includes(norm($('searchShirt').value))?'':'none'
+ })
+ $('searchShirt').oninput=filter;filter()
+}
+
 function catalog(){
  const cats=Object.keys(menu)
  buttons('tabs',cats,cats.indexOf(category),i=>{category=cats[i];catalog()})
  $('extra').innerHTML=category==='Café'?'<label>Jarabe por bebida <select id="syrup"><option value="">Sin jarabe</option>'+['Vainilla','Rompope','Caramelo','Avellana','Crema Irlandesa'].map(x=>'<option value="'+x+'">'+x+' +$15</option>').join('')+'</select></label>': ''
+ if(category==='Jerseys')return jerseyList()
  const list=menu[category]
  buttons('products',list.map(([n,p,h,img],i)=>art(i,img,h)+n+'<small>'+(h||'')+'</small><b>$'+p+'</b>'),-1,i=>{
  const [name,p]=list[i],extra=$('syrup')?.value
@@ -59,10 +136,10 @@ function catalog(){
  })
  if($('syrup'))$('products').before($('extra'))
 }
-function add(name,p){
+function add(name,p,sku=''){
  const item=cart.find(x=>x.name===name)
  if(item)item.qty++
- else cart.push({name,price:p*100,qty:1,jersey:category==='Jerseys'})
+ else cart.push({sku,name,price:p*100,qty:1,jersey:category==='Jerseys'})
  ticket()
 }
 const total=xs=>sum(xs,x=>x.price*x.qty)
@@ -83,8 +160,9 @@ buttons('bills',['$500','$200','$100','$50','Otra cantidad'],-1,i=>{
  updateChange()
 })
 function ticket(){
+ if(category==='Jerseys')jerseyList()
  $('lines').innerHTML=cart.map(x=>'<div class="row"><span>'+esc(x.name)+'<small>'+money(x.price*x.qty)+'</small></span><button>−</button>'+x.qty+'<button>+</button></div>').join('')||'Elige un producto'
- $('lines').querySelectorAll('button').forEach((b,i)=>b.onclick=()=>{if(!busy){cart[i>>1].qty+=i%2?1:-1;cart=cart.filter(x=>x.qty);ticket()}})
+ $('lines').querySelectorAll('button').forEach((b,i)=>b.onclick=()=>{if(!busy){const sku=cart[i>>1].sku;if(i%2&&sku&&available(store,cart)[sku]<=0)return alert("Talla agotada");cart[i>>1].qty+=i%2?1:-1;cart=cart.filter(x=>x.qty);ticket()}})
  buttons('methods',['Efectivo','Tarjeta'],+card,i=>{card=!!i;ticket()})
  $('charge').textContent='Registrar '+money(total(cart))
 
@@ -97,7 +175,7 @@ function balance(sales,actual){
  const gross=sum(sales,x=>x.amount),cards=sales.filter(x=>x.card),credit=sum(cards,x=>x.amount)
  const trib=sum(sales,x=>x.trib),fee=actual??Math.round(credit*.0406)
  const tribFee=credit?Math.round(fee*sum(cards,x=>x.trib)/credit):0
- return {gross,credit,count:cards.length,fee,trib:trib*.9-tribFee,dark:(gross-trib)*.9-fee+tribFee}
+ return {gross,credit,count:cards.length,fee,commission:trib/10+(gross-trib)*.15,trib:trib*.9-tribFee,dark:(gross-trib)*.85-fee+tribFee}
 }
 function render(){
  const today=date(),mine=shift(day,seller),daily=people.flatMap((_,i)=>shift(day,i).sales)
@@ -106,13 +184,13 @@ function render(){
  ticket()
  const b=balance(mine.sales)
  $('cut').innerHTML='<h2>'+people[seller]+' · '+day+' dic</h2>'+(mine.closed?'✓ Corte guardado':practice?"Práctica · turno abierto":day!==today?'Consulta · ventas solo el día correspondiente':'Turno abierto')+
- row('Efectivo a dejar en caja','<strong>'+money(b.gross-b.credit)+'</strong>')+row(b.count+' vouchers a guardar',money(b.credit))+row('Mis ventas',money(b.gross))+row('Mi comisión al cierre · 10%',money(b.gross/10))+
+ row('Efectivo a dejar en caja','<strong>'+money(b.gross-b.credit)+'</strong>')+row(b.count+' vouchers a guardar',money(b.credit))+row('Mis ventas',money(b.gross))+row('Mi comisión · Darkis 15% · Tribuna 10%',money(b.commission))+
  (!mine.closed&&(practice||day<=today)?'<button class="pay" id="close">Generar corte del día</button>':'')+
  '<details><summary>Ventas del día · ambos vendedores · '+money(balance(daily).gross)+'</summary>'+people.map((name,i)=>'<h3>'+name+' · '+money(balance(shift(day,i).sales).gross)+(shift(day,i).closed?' ✓':'')+'</h3>'+shift(day,i).sales.map((x,j)=>row('#'+(j+1)+' · '+(x.card?'Tarjeta':'Efectivo')+'<small>'+x.items.map(t=>t.qty+' × '+esc(t.name)).join(', ')+'</small>',money(x.amount))).join('')).join('')+'</details>'
  if($('close'))$('close').onclick=()=>save(true)
  const all=days.flatMap(d=>people.flatMap((_,i)=>shift(d,i).sales)),full=balance(all,store.fee?.amount)
  const done=practice||today>25||today===25&&people.every((_,i)=>shift(25,i).closed)
- $('summary').innerHTML='<h2>Reparto '+(done?'del evento':'provisional')+' · 22–25 dic</h2>'+row('Venta total',money(full.gross))+row('Darkis',money(full.dark))+row('Tribuna Studio',money(full.trib))+people.map((n,i)=>row(n+' · 10% personal',money(sum(days,d=>balance(shift(d,i).sales).gross)/10))).join('')+row(store.fee?'Terminal · real':'Terminal',money(full.fee))+(done&&full.credit?'<button id="fee">Confirmar cargo total de terminal</button>':'')
+ $('summary').innerHTML='<h2>Reparto '+(done?'del evento':'provisional')+' · 22–25 dic</h2>'+row('Venta total',money(full.gross))+row('Darkis',money(full.dark))+row('Tribuna Studio',money(full.trib))+people.map((n,i)=>row(n+' · comisión',money(sum(days,d=>balance(shift(d,i).sales).commission)))).join('')+row(store.fee?'Terminal · real':'Terminal',money(full.fee))+(done&&full.credit?'<button id="fee">Confirmar cargo total de terminal</button>':'')
  if($('fee'))$('fee').onclick=()=>{
  const v=prompt('Cargo real de la terminal en pesos por los cuatro días')
  if(v===null)return
@@ -124,6 +202,7 @@ async function save(close,fee){
  if(busy)return
  const d=day,ref=doc(box,fee!=null?'fee':key()),expected=shift(d,seller).sales.length
  const sale={items:cart,amount:total(cart),trib:total(cart.filter(x=>x.jersey)),card,uid,at:Date.now()}
+ if(!close&&fee==null&&Object.values(available(store,cart)).some(n=>n<0))return alert('Revisa las tallas agotadas')
  if(practice!==(date()<22))return location.reload()
  if(!confirm((practice?'PRÁCTICA · ':'')+(fee!=null?'¿Guardar cargo de '+money(fee)+'?':close?'¿Cerrar tu turno del '+d+'? Ya no podrás agregar ventas.':'¿Registrar '+money(sale.amount)+(card?' con tarjeta? Guarda el voucher.':' en efectivo?'))))return
  busy=true;main.inert=true
@@ -134,6 +213,14 @@ async function save(close,fee){
  if(auth.currentUser?.uid!==uid)throw Error()
  if(fee!=null){tx.set(ref,{amount:fee,uid,updated:serverTimestamp()});return}
  if(prev.closed||prev.sales.length!==expected||(!close&&(date()!==d||!sale.amount))||date()<d)throw Error()
+ if(!close&&sale.trib){
+ const records={}
+ for(const dayId of days)for(const person of [0,1]){
+ const id=key(dayId,person)
+ records[id]=(await tx.get(doc(box,id))).data()
+ }
+ if(Object.values(available(records,sale.items)).some(n=>n<0))throw Error('Stock agotado')
+ }
  tx.set(ref,{sales:close?prev.sales:[...prev.sales,sale],closed:close,uid,updated:serverTimestamp()})
  })
  const change=fee==null&&!close?updateChange():'';if(fee==null){cart=[];card=false}
@@ -145,8 +232,8 @@ $('charge').onclick=()=>save(false)
 
 const requested=new URLSearchParams(location.search).get('vendedor')
 const choice=['0','1'].includes(requested)?Number(requested):null
-document.querySelectorAll('[data-person]').forEach(b=>b.onclick=()=>location.href='tianguis.html?v=50&vendedor='+b.dataset.person)
-$('switch').onclick=()=>location.href='tianguis.html?v=50'
+document.querySelectorAll('[data-person]').forEach(b=>b.onclick=()=>location.href='tianguis.html?v=52&vendedor='+b.dataset.person)
+$('switch').onclick=()=>location.href='tianguis.html?v=52'
 $('reset').onclick=()=>{if(practice&&confirm('¿Borrar las ventas y cortes de práctica de ambos vendedores en esta pestaña?')){sessionStorage.removeItem(localKey);location.reload()}}
 $('google').onclick=async()=>{
  const provider=new GoogleAuthProvider()

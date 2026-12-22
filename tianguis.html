@@ -23,12 +23,12 @@
 #bills button{padding:9px 6px;flex:auto}
 #received{width:100%}
 #change{font-weight:700;font-size:20px;margin-top:8px}
-</style>
+dialog{border:0;border-radius:18px;color:#103e32;max-width:92vw}dialog::backdrop{background:#05261fcc}dialog button,dialog select,#searchShirt{width:100%;margin:6px 0}#products img.shirt{object-fit:contain;background:white}</style>
 <header><a href="index.html" id="back">← Inicio</a><h1>Tianguis navideño 🎄</h1>22 – 25 diciembre 2026 · <span id="who">Darkis</span></header>
 <section id="choose" hidden><h2>¿Quién vende?</h2><nav><button data-person="1"><span class="portrait"><img src="avatar-juan-pablo.jpg" alt=""></span>Juan Pablo</button><button data-person="0"><span class="portrait"><img src="avatar-alejandro.jpg" alt=""></span>Alejandro</button></nav><button id="google" hidden>Entrar con otra cuenta Google</button></section>
 <div id="mode" hidden><button id="switch">Cambiar vendedor</button> <button id="reset" hidden>Reiniciar práctica</button><p id="notice"></p></div>
 <div id="msg" role="status">Conectando con Darkis…</div>
-<main hidden><nav id="days"></nav><div id="sale"><section><h2>Nueva venta</h2><nav id="tabs"></nav><div id="products" class="grid"></div><div id="extra"></div><a href="#ticket" id="jump"></a></section>
+<dialog id="chooseSize"><h2 id="model"></h2><label>Talla<select id="sizes"></select></label><button data-type="Aficionado" data-price="450">Bordado · Aficionado · $450</button><button class="on" data-type="Jugador" data-price="500">Termosellado · Jugador · $500</button><form method="dialog"><button>Cancelar</button></form></dialog><main hidden><nav id="days"></nav><div id="sale"><section><h2>Nueva venta</h2><nav id="tabs"></nav><div id="products" class="grid"></div><div id="extra"></div><a href="#ticket" id="jump"></a></section>
 <aside id="ticket"><h2>Mi ticket</h2><div id="lines"></div><nav id="methods"></nav><div id="cash" hidden><label for="received">Efectivo recibido</label><nav id="bills"></nav><input type="text" inputmode="decimal" id="received" placeholder="Otra cantidad" autocomplete="off"><div id="change" role="status"></div></div><button class="pay" id="charge"></button></aside></div>
 <section id="cut"></section><section id="summary"></section></main>
-<script type="module" src="tianguis.js?v=50"></script></html>
+<script type="module" src="tianguis.js?v=52"></script></html>
