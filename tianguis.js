@@ -7,7 +7,7 @@ const box=collection(db,'users','tianguis-navidad-2026','cuts')
 const people=['Alejandro','Juan Pablo'],days=[22,23,24,25]
 const menu={
 'Regalos':[['Six Pack',185,'6 brownies surtidos'],['Darkis Bites',75,'8 baby brownies'],['Baby Brownies Party Box',145,'20 baby surtidos'],['Biggie Baby Brownies Party Box',290,'48 baby surtidos'],['Frasquito navideño',155,'12 baby brownies']],
-'Brownies':['Clásico','Red Velvet','Oreo','M&M’s','Chocolate Intenso'].map(n=>['Brownie '+n,30]),
+'Brownies':['Clásico','Red Velvet','Oreo','M&M’s','Chocolate Intenso'].map(n=>['Brownie '+n,30]).concat([['Protein Brownie',40]]),
 'Café':[['Espresso sencillo',30],['Espresso doble',35],['Espresso cortado',40],['Americano',40],['Flat white',55],['Latte',55],['Capuchino',55]],
 'Chocolate':[['Amargo Turín',48],['Semi Turín',36],['Blanco Turín',42],['M&M’s',49]].map(([n,p])=>['Chocolate '+n,p,'100 g']),
 'Jerseys':[]}
@@ -39,8 +39,8 @@ function buttons(id,items,active,fn){
  b.onclick=()=>{if(!busy)fn(i)};return b
  }))
 }
-const photos=["darkis-0.webp","darkis-1.webp","darkis-2.webp","darkis-3.webp","darkis-4.webp","darkis-5.png","darkis-6.webp","darkis-7.png","darkis-8.png","darkis-9.png","darkis-10.png","darkis-11.png","darkis-12.png","darkis-13.png","darkis-14.jpeg","mms.jpg"]
-const catalogPhotos={'Regalos':[10,11,12,13,14],'Brownies':[0,1,2,3,4],'Café':[5,5,5,5,5,5,5],'Chocolate':[7,8,9,15]}
+const photos=["darkis-0.webp","darkis-1.webp","darkis-2.webp","darkis-3.webp","darkis-4.webp","darkis-5.png","darkis-6.webp","darkis-7.png","darkis-8.png","darkis-9.png","darkis-10.png","darkis-11.png","darkis-12.png","darkis-13.png","darkis-14.jpeg","mms.jpg","protein-brownie.jpg"]
+const catalogPhotos={'Regalos':[10,11,12,13,14],'Brownies':[0,1,2,3,4,16],'Café':[5,5,5,5,5,5,5],'Chocolate':[7,8,9,15]}
 function art(i,img,h){
  if(img)return '<img src="'+img+'" alt="'+h+'">'
  const id=catalogPhotos[category]?.[i]
@@ -388,8 +388,8 @@ $('charge').onclick=()=>correction?correct(correction,false):save(false)
 
 const requested=new URLSearchParams(location.search).get('vendedor')
 const choice=['0','1'].includes(requested)?Number(requested):null
-document.querySelectorAll('[data-person]').forEach(b=>b.onclick=()=>location.href='tianguis.html?v=54&vendedor='+b.dataset.person)
-$('switch').onclick=()=>location.href='tianguis.html?v=54'
+document.querySelectorAll('[data-person]').forEach(b=>b.onclick=()=>location.href='tianguis.html?v=55&vendedor='+b.dataset.person)
+$('switch').onclick=()=>location.href='tianguis.html?v=55'
 $('reset').onclick=()=>{if(practice&&confirm('¿Borrar las ventas y cortes de práctica de ambos vendedores en esta pestaña?')){sessionStorage.removeItem(localKey);location.reload()}}
 $('google').onclick=async()=>{
  const provider=new GoogleAuthProvider()
