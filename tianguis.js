@@ -94,6 +94,79 @@ function available(data,basket=[]){
  basket.forEach(subtract)
  return left
 }
+let editing='',pendingImage='',photoRevision=0
+function photoButtons(){
+ if(practice)return
+ const group=category
+ Array.from($('products').children).forEach((b,i)=>{
+ const name=(group==='Jerseys'?shirts:menu[group])[i][0]
+ const id='photo-'+group+'-'+name
+ const src=store[id]?.image
+ if(src?.startsWith('data:image/jpeg;base64,')){
+ const img=new Image()
+ img.alt='';img.src=src;img.className='product-photo'
+ b.firstElementChild.replaceWith(img)
+ }
+ const wrap=document.createElement('div'),edit=document.createElement('button')
+ wrap.className='product-wrap'
+ b.replaceWith(wrap);wrap.append(b,edit)
+ edit.className='photo-btn'
+ edit.textContent=b.querySelector('img')?'📷':'📷 Añadir foto'
+ edit.setAttribute('aria-label','Actualizar foto de '+name)
+ edit.onclick=()=>{
+ editing=id;pendingImage='';photoRevision++
+ $('photoName').textContent=name
+ $('preview').hidden=!b.querySelector('img')
+ if(b.querySelector('img'))$('preview').src=b.querySelector('img').src
+ $('photoNote').textContent=''
+ $('uploadPhoto').disabled=true
+ $('photoEditor').showModal()
+ }
+ })
+}
+for(const id of ['camera','gallery'])$(id).onchange=async e=>{
+ const file=e.target.files[0];if(!file)return
+ e.target.value=''
+ const rev=++photoRevision
+ $('uploadPhoto').disabled=true
+ $('photoNote').textContent='Preparando foto…'
+ const url=URL.createObjectURL(file)
+ try{
+ const img=new Image();img.src=url;await img.decode()
+ if(rev!==photoRevision)return
+ const canvas=document.createElement('canvas'),size=Math.min(img.naturalWidth,img.naturalHeight)
+ canvas.width=canvas.height=Math.min(720,size)
+ canvas.getContext('2d').drawImage(img,(img.naturalWidth-size)/2,(img.naturalHeight-size)/2,size,size,0,0,canvas.width,canvas.height)
+ pendingImage=canvas.toDataURL('image/jpeg',.82)
+ if(pendingImage.length>850000)pendingImage=canvas.toDataURL('image/jpeg',.58)
+ $('preview').src=pendingImage;$('preview').hidden=false
+ $('uploadPhoto').disabled=false;$('photoNote').textContent=''
+ }catch{if(rev===photoRevision)$('photoNote').textContent='No se pudo abrir la imagen. Prueba con JPG o PNG.'}
+ finally{URL.revokeObjectURL(url)}
+}
+$('uploadPhoto').onclick=async()=>{
+ const id=editing,image=pendingImage,owner=uid
+ if(!image||!owner||main.hidden)return
+ $('photoEditor').inert=true;$('photoNote').textContent='Guardando…'
+ try{
+ await runTransaction(db,async tx=>{
+ if(auth.currentUser?.uid!==owner)throw Error()
+ tx.set(doc(box,id),{image,uid:owner,updated:serverTimestamp()})
+ })
+ $('photoEditor').close()
+ $('msg').textContent='Foto actualizada'
+ }catch{$('photoNote').textContent='No se guardó. Revisa tu conexión e inténtalo otra vez.'}
+ finally{$('photoEditor').inert=false}
+}
+function dateBar(today){
+ const normal=day===today
+ $('dateLabel').textContent=(normal?'Hoy · ':'Venta del ')+day+' de diciembre'
+ $('dateLabel').style.color=normal?'':'#ad392a'
+ buttons('days',days.map(d=>d+' dic'),day-22,i=>{
+ day=days[i];$('dates').open=false;render()
+ })
+}
+
 function jerseyList(){
  const left=available(store,cart)
  const qty=i=>[...new Set(shirts[i][2].split(' '))].map(size=>[size,left[shirts[i][0]+' · '+size]])
@@ -116,8 +189,9 @@ function jerseyList(){
  })
  dialog.showModal()
  })
+ photoButtons()
  const filter=()=>Array.from($('products').children).forEach((b,i)=>{
- b.disabled=!qty(i).some(x=>x[1]>0)
+ ;(b.querySelector('button')||b).disabled=!qty(i).some(x=>x[1]>0)
  b.style.display=norm(shirts[i][0]).includes(norm($('searchShirt').value))?'':'none'
  })
  $('searchShirt').oninput=filter;filter()
@@ -134,6 +208,7 @@ function catalog(){
  add(name+(extra?' + '+extra:''),p+(extra?15:0))
  if(extra)$('syrup').value=''
  })
+ photoButtons()
  if($('syrup'))$('products').before($('extra'))
 }
 function add(name,p,sku=''){
@@ -179,14 +254,14 @@ function balance(sales,actual){
 }
 function render(){
  const today=date(),mine=shift(day,seller),daily=people.flatMap((_,i)=>shift(day,i).sales)
- buttons('days',days.map(d=>d+' dic'),day-22,i=>{day=days[i];render()})
- $('sale').hidden=(!practice&&day!==today)||!!mine.closed
+ dateBar(today)
+ $('sale').hidden=(!practice&&today>25)||!!mine.closed&&day>=today
  ticket()
  const b=balance(mine.sales)
- $('cut').innerHTML='<h2>'+people[seller]+' · '+day+' dic</h2>'+(mine.closed?'✓ Corte guardado':practice?"Práctica · turno abierto":day!==today?'Consulta · ventas solo el día correspondiente':'Turno abierto')+
+ $('cut').innerHTML='<h2>'+people[seller]+' · '+day+' dic</h2>'+(mine.closed?'✓ Corte guardado'+(day<today&&today<=25?' · Las ventas adicionales actualizan el total.':''):practice?"Práctica · turno abierto":day!==today?'Fecha seleccionada':'Turno abierto')+
  row('Efectivo a dejar en caja','<strong>'+money(b.gross-b.credit)+'</strong>')+row(b.count+' vouchers a guardar',money(b.credit))+row('Mis ventas',money(b.gross))+row('Mi comisión · Darkis 15% · Tribuna 10%',money(b.commission))+
  (!mine.closed&&(practice||day<=today)?'<button class="pay" id="close">Generar corte del día</button>':'')+
- '<details><summary>Ventas del día · ambos vendedores · '+money(balance(daily).gross)+'</summary>'+people.map((name,i)=>'<h3>'+name+' · '+money(balance(shift(day,i).sales).gross)+(shift(day,i).closed?' ✓':'')+'</h3>'+shift(day,i).sales.map((x,j)=>row('#'+(j+1)+' · '+(x.card?'Tarjeta':'Efectivo')+'<small>'+x.items.map(t=>t.qty+' × '+esc(t.name)).join(', ')+'</small>',money(x.amount))).join('')).join('')+'</details>'
+ '<details><summary>Ventas del día · ambos vendedores · '+money(balance(daily).gross)+'</summary>'+people.map((name,i)=>'<h3>'+name+' · '+money(balance(shift(day,i).sales).gross)+(shift(day,i).closed?' ✓':'')+'</h3>'+shift(day,i).sales.map((x,j)=>row((x.additional?'Adicional · ':'')+'#'+(j+1)+' · '+(x.card?'Tarjeta':'Efectivo')+'<small>'+x.items.map(t=>t.qty+' × '+esc(t.name)).join(', ')+'</small>',money(x.amount))).join('')).join('')+'</details>'
  if($('close'))$('close').onclick=()=>save(true)
  const all=days.flatMap(d=>people.flatMap((_,i)=>shift(d,i).sales)),full=balance(all,store.fee?.amount)
  const done=practice||today>25||today===25&&people.every((_,i)=>shift(25,i).closed)
@@ -201,10 +276,10 @@ function render(){
 async function save(close,fee){
  if(busy)return
  const d=day,ref=doc(box,fee!=null?'fee':key()),expected=shift(d,seller).sales.length
- const sale={items:cart,amount:total(cart),trib:total(cart.filter(x=>x.jersey)),card,uid,at:Date.now()}
+ const sale={saleDay:d,additional:!!shift(d,seller).closed,items:cart,amount:total(cart),trib:total(cart.filter(x=>x.jersey)),card,uid,at:Date.now()}
  if(!close&&fee==null&&Object.values(available(store,cart)).some(n=>n<0))return alert('Revisa las tallas agotadas')
  if(practice!==(date()<22))return location.reload()
- if(!confirm((practice?'PRÁCTICA · ':'')+(fee!=null?'¿Guardar cargo de '+money(fee)+'?':close?'¿Cerrar tu turno del '+d+'? Ya no podrás agregar ventas.':'¿Registrar '+money(sale.amount)+(card?' con tarjeta? Guarda el voucher.':' en efectivo?'))))return
+ if(!confirm((practice?'PRÁCTICA · ':'')+(fee!=null?'¿Guardar cargo de '+money(fee)+'?':close?'¿Cerrar tu turno del '+d+'? Ya no podrás agregar ventas.':'¿Registrar '+money(sale.amount)+' el '+d+' de diciembre'+(sale.additional?' como adicional al corte cerrado':'')+(card?' con tarjeta? Guarda el voucher.':' en efectivo?'))))return
  busy=true;main.inert=true
  try{
  if(practice)writePractice(d,close,fee,sale)
@@ -212,7 +287,7 @@ async function save(close,fee){
  const prev=(await tx.get(ref)).data()||{sales:[]}
  if(auth.currentUser?.uid!==uid)throw Error()
  if(fee!=null){tx.set(ref,{amount:fee,uid,updated:serverTimestamp()});return}
- if(prev.closed||prev.sales.length!==expected||(!close&&(date()!==d||!sale.amount))||date()<d)throw Error()
+ if((prev.closed&&(close||d>=date()))||!!prev.closed!==sale.additional||prev.sales.length!==expected||(!close&&(date()>25||!sale.amount))||!days.includes(d))throw Error()
  if(!close&&sale.trib){
  const records={}
  for(const dayId of days)for(const person of [0,1]){
@@ -221,10 +296,10 @@ async function save(close,fee){
  }
  if(Object.values(available(records,sale.items)).some(n=>n<0))throw Error('Stock agotado')
  }
- tx.set(ref,{sales:close?prev.sales:[...prev.sales,sale],closed:close,uid,updated:serverTimestamp()})
+ tx.set(ref,{...prev,...(prev.closed?{originalCount:prev.originalCount??prev.sales.length}:{}),sales:close?prev.sales:[...prev.sales,sale],closed:close||!!prev.closed,uid,updated:serverTimestamp()})
  })
- const change=fee==null&&!close?updateChange():'';if(fee==null){cart=[];card=false}
- $('msg').textContent=close?'Corte guardado':fee!=null?'Cargo actualizado':'Venta registrada · '+money(sale.amount)+(change?' · Cambio '+change:'')
+ const change=fee==null&&!close?updateChange():'';if(fee==null){cart=[];card=false;if(!close&&days.includes(date()))day=date()}
+ $('msg').textContent=close?'Corte guardado':fee!=null?'Cargo actualizado':'Venta del '+d+' dic registrada · '+money(sale.amount)+(change?' · Cambio '+change:'')
  }catch{alert('No se confirmó el registro. Revisa las ventas, la fecha y tu conexión antes de reintentar.')}
  finally{busy=false;main.inert=false;render()}
 }
@@ -232,8 +307,8 @@ $('charge').onclick=()=>save(false)
 
 const requested=new URLSearchParams(location.search).get('vendedor')
 const choice=['0','1'].includes(requested)?Number(requested):null
-document.querySelectorAll('[data-person]').forEach(b=>b.onclick=()=>location.href='tianguis.html?v=52&vendedor='+b.dataset.person)
-$('switch').onclick=()=>location.href='tianguis.html?v=52'
+document.querySelectorAll('[data-person]').forEach(b=>b.onclick=()=>location.href='tianguis.html?v=53&vendedor='+b.dataset.person)
+$('switch').onclick=()=>location.href='tianguis.html?v=53'
 $('reset').onclick=()=>{if(practice&&confirm('¿Borrar las ventas y cortes de práctica de ambos vendedores en esta pestaña?')){sessionStorage.removeItem(localKey);location.reload()}}
 $('google').onclick=async()=>{
  const provider=new GoogleAuthProvider()
@@ -263,7 +338,9 @@ if(choice===null){
  main.hidden=snap.metadata.fromCache
  if(main.hidden){$('msg').textContent='Esperando conexión…';return}
  if(!busy)$('msg').textContent=''
+ const changed=snap.docChanges({includeMetadataChanges:true}).some(c=>c.doc.id.startsWith("photo-"))
  store=Object.fromEntries(snap.docs.map(x=>[x.id,x.data()]))
+ if(changed&&category!=="Jerseys")catalog()
  render()
  },()=>{main.hidden=true;$('msg').textContent='No se pudo verificar el acceso. Vuelve a Administración.'})
 })
