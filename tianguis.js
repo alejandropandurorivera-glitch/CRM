@@ -87,10 +87,83 @@ shirts.forEach(([name,img,sizes])=>sizes.split(' ').forEach(size=>{
  const id=name+' · '+size
  stock[id]=(stock[id]||0)+1
 }))
+let correction=null
+const historyRow=(x,j,i)=>{
+ const title=(x.voided?'Cancelada · ':x.revision?'Editada · ':'')+(x.additional?'Adicional · ':'')+'#'+(j+1)+' · '+(x.card?'Tarjeta':'Efectivo')
+ const items=x.items.map(t=>t.qty+' × '+esc(t.name)).join(', ')
+ const actions=i===seller&&!x.voided&&!correction?'<nav><button data-edit="'+j+'">Editar</button><button class="danger" data-void="'+j+'">Cancelar venta</button></nav>':''
+ return '<div class="'+(x.voided?'voided':'')+'">'+row(title+'<small>'+items+'</small>',money(x.amount))+actions+'</div>'
+}
+function begin(j,cancel){
+ const original=shift(day,seller).sales[j]
+ if(busy||correction||!original||original.voided)return
+ const target={j,original,day,owner:uid,seller}
+ if(cancel)return correct(target,true)
+ correction={...target,draft:{cart,card,cash:$('received').value}}
+ cart=original.items.map(x=>({...x}));card=original.card;$('received').value=''
+ $('msg').textContent=''
+ category=cart.some(x=>x.jersey)?'Jerseys':'Regalos'
+ catalog();render();$('sale').scrollIntoView()
+}
+function finishEdit(){
+ const draft=correction.draft
+ correction=null;cart=draft.cart;card=draft.card;$('received').value=draft.cash
+ category='Regalos';catalog()
+}
+function corrected(data,target,replacement){
+ const k=key(target.day,target.seller),prev=data[k],old=prev?.sales[target.j]
+ if(!old||old.voided||old.at!==target.original.at||old.uid!==target.original.uid||(old.revision||0)!==(target.original.revision||0))throw Error('La venta cambió. Vuelve a abrirla.')
+ const sales=prev.sales.slice()
+ sales[target.j]=replacement
+ const result={...prev,sales}
+ if(!replacement.voided&&replacement.trib&&Object.values(available({...data,[k]:result})).some(n=>n<0))throw Error('Ya no hay suficientes piezas de esa talla.')
+ return result
+}
+async function correct(target,cancel){
+ if(busy||!target||(!cancel&&!cart.length))return
+ const {original:x,j,day:d,owner,seller:person}=target
+ const sale={...x,revision:(x.revision||0)+1,modifiedAt:Date.now(),modifiedBy:owner}
+ if(cancel)sale.voided=true
+ else Object.assign(sale,{items:cart.map(a=>({...a})),amount:total(cart),trib:total(cart.filter(a=>a.jersey)),card})
+ const describe=a=>money(a.amount)+(a.card?' tarjeta':' efectivo')
+ const label='Venta #'+(j+1)+' del '+d+' dic · '+describe(x)
+ const cardChange=(x.card?x.amount:0)!==(sale.card&&!cancel?sale.amount:0)
+ if(!confirm(label+'\n'+x.items.map(a=>a.qty+' × '+a.name).join(', ')+'\n'+(cancel?'¿Cancelar esta venta?':'¿Guardar cambios por '+describe(sale)+'?')+(cardChange?'\nRevisa el cobro o devolución en la terminal.':'')+(shift(d,person).closed?'\nSe actualizará el corte cerrado.':'')))return
+ busy=true;main.inert=true
+ const k=key(d,person)
+ try{
+ if(practice){
+ const records=readPractice()
+ records[k]=corrected(records,target,sale)
+ if(cardChange)delete records.fee
+ sessionStorage.setItem(localKey,JSON.stringify(records));store=records
+ }else{
+ const log=doc(collection(db,'users','tianguis-navidad-2026','tasks'))
+ await runTransaction(db,async tx=>{
+ if(auth.currentUser?.uid!==owner||uid!==owner||seller!==person)throw Error('Verifica tu sesión.')
+ const records={}
+ for(const dateId of days)for(const who of [0,1]){
+ const id=key(dateId,who)
+ records[id]=(await tx.get(doc(box,id))).data()
+ }
+ const result=corrected(records,target,sale)
+ const feeRef=doc(box,'fee')
+ if(cardChange&&(await tx.get(feeRef)).data()?.amount!=null)tx.update(feeRef,{amount:null,updated:serverTimestamp(),review:true})
+ tx.set(log,{shift:k,index:j,before:x,after:sale,uid:owner,updated:serverTimestamp()})
+ tx.set(doc(box,k),{...result,updated:serverTimestamp()})
+ })
+ }
+ if(!cancel)finishEdit()
+ $('msg').textContent=label+(cancel?' cancelada':' actualizada')+(cardChange?' · Revisa la terminal.':'')
+ }catch(e){alert(e.message||'No se confirmó el cambio. Revisa el historial.')}
+ finally{busy=false;main.inert=false;render()}
+}
+$('discard').onclick=()=>{finishEdit();render()}
+
 function available(data,basket=[]){
  const left={...stock}
  function subtract(item){if(item.sku in left)left[item.sku]-=item.qty}
- for(const d of days)for(const i of [0,1])for(const sale of data[key(d,i)]?.sales||[])sale.items.forEach(subtract)
+ for(const d of days)for(const i of [0,1])for(const sale of data[key(d,i)]?.sales||[])if(!sale.voided&&!(correction&&data===store&&d===correction.day&&i===seller&&sale===shift(d,i).sales[correction.j]))sale.items.forEach(subtract)
  basket.forEach(subtract)
  return left
 }
@@ -208,7 +281,6 @@ function catalog(){
  add(name+(extra?' + '+extra:''),p+(extra?15:0))
  if(extra)$('syrup').value=''
  })
- photoButtons()
  if($('syrup'))$('products').before($('extra'))
 }
 function add(name,p,sku=''){
@@ -239,7 +311,7 @@ function ticket(){
  $('lines').innerHTML=cart.map(x=>'<div class="row"><span>'+esc(x.name)+'<small>'+money(x.price*x.qty)+'</small></span><button>−</button>'+x.qty+'<button>+</button></div>').join('')||'Elige un producto'
  $('lines').querySelectorAll('button').forEach((b,i)=>b.onclick=()=>{if(!busy){const sku=cart[i>>1].sku;if(i%2&&sku&&available(store,cart)[sku]<=0)return alert("Talla agotada");cart[i>>1].qty+=i%2?1:-1;cart=cart.filter(x=>x.qty);ticket()}})
  buttons('methods',['Efectivo','Tarjeta'],+card,i=>{card=!!i;ticket()})
- $('charge').textContent='Registrar '+money(total(cart))
+ $('charge').textContent=(correction?'Guardar cambios · ':'Registrar ')+money(total(cart))
 
  $('cash').hidden=card||!cart.length
  if(card||!cart.length)$('received').value=''
@@ -247,6 +319,7 @@ function ticket(){
  $('jump').textContent=cart.length?'Ver ticket · '+money(total(cart)):''
 }
 function balance(sales,actual){
+ sales=sales.filter(x=>!x.voided)
  const gross=sum(sales,x=>x.amount),cards=sales.filter(x=>x.card),credit=sum(cards,x=>x.amount)
  const trib=sum(sales,x=>x.trib),fee=actual??Math.round(credit*.0406)
  const tribFee=credit?Math.round(fee*sum(cards,x=>x.trib)/credit):0
@@ -255,17 +328,25 @@ function balance(sales,actual){
 function render(){
  const today=date(),mine=shift(day,seller),daily=people.flatMap((_,i)=>shift(day,i).sales)
  dateBar(today)
- $('sale').hidden=(!practice&&today>25)||!!mine.closed&&day>=today
+ $('dates').hidden=!!correction
+ $('discard').hidden=!correction
+ $('saleTitle').textContent=correction?'Editar venta #'+(correction.j+1)+' · '+day+' dic':'Nueva venta'
+ $('sale').hidden=!correction&&((!practice&&today>25)||!!mine.closed&&day>=today)
+ const expanded=$('history')?.open
+
  ticket()
  const b=balance(mine.sales)
  $('cut').innerHTML='<h2>'+people[seller]+' · '+day+' dic</h2>'+(mine.closed?'✓ Corte guardado'+(day<today&&today<=25?' · Las ventas adicionales actualizan el total.':''):practice?"Práctica · turno abierto":day!==today?'Fecha seleccionada':'Turno abierto')+
  row('Efectivo a dejar en caja','<strong>'+money(b.gross-b.credit)+'</strong>')+row(b.count+' vouchers a guardar',money(b.credit))+row('Mis ventas',money(b.gross))+row('Mi comisión · Darkis 15% · Tribuna 10%',money(b.commission))+
- (!mine.closed&&(practice||day<=today)?'<button class="pay" id="close">Generar corte del día</button>':'')+
- '<details><summary>Ventas del día · ambos vendedores · '+money(balance(daily).gross)+'</summary>'+people.map((name,i)=>'<h3>'+name+' · '+money(balance(shift(day,i).sales).gross)+(shift(day,i).closed?' ✓':'')+'</h3>'+shift(day,i).sales.map((x,j)=>row((x.additional?'Adicional · ':'')+'#'+(j+1)+' · '+(x.card?'Tarjeta':'Efectivo')+'<small>'+x.items.map(t=>t.qty+' × '+esc(t.name)).join(', ')+'</small>',money(x.amount))).join('')).join('')+'</details>'
+ (!correction&&!mine.closed&&(practice||day<=today)?'<button class="pay" id="close">Generar corte del día</button>':'')+
+ '<details id="history"><summary>Ventas del día · ambos vendedores · '+money(balance(daily).gross)+'</summary>'+people.map((name,i)=>'<h3>'+name+' · '+money(balance(shift(day,i).sales).gross)+(shift(day,i).closed?' ✓':'')+'</h3>'+shift(day,i).sales.map((x,j)=>historyRow(x,j,i)).join('')).join('')+'</details>'
+ if(expanded)$('history').open=true
+ $('history').querySelectorAll('[data-edit]').forEach(b=>b.onclick=()=>begin(+b.dataset.edit,false))
+ $('history').querySelectorAll('[data-void]').forEach(b=>b.onclick=()=>begin(+b.dataset.void,true))
  if($('close'))$('close').onclick=()=>save(true)
  const all=days.flatMap(d=>people.flatMap((_,i)=>shift(d,i).sales)),full=balance(all,store.fee?.amount)
  const done=practice||today>25||today===25&&people.every((_,i)=>shift(25,i).closed)
- $('summary').innerHTML='<h2>Reparto '+(done?'del evento':'provisional')+' · 22–25 dic</h2>'+row('Venta total',money(full.gross))+row('Darkis',money(full.dark))+row('Tribuna Studio',money(full.trib))+people.map((n,i)=>row(n+' · comisión',money(sum(days,d=>balance(shift(d,i).sales).commission)))).join('')+row(store.fee?'Terminal · real':'Terminal',money(full.fee))+(done&&full.credit?'<button id="fee">Confirmar cargo total de terminal</button>':'')
+ $('summary').innerHTML='<h2>Reparto '+(done?'del evento':'provisional')+' · 22–25 dic</h2>'+row('Venta total',money(full.gross))+row('Darkis',money(full.dark))+row('Tribuna Studio',money(full.trib))+people.map((n,i)=>row(n+' · comisión',money(sum(days,d=>balance(shift(d,i).sales).commission)))).join('')+row(store.fee?.amount!=null?'Terminal · real':store.fee?.review?'Terminal · reconfirmar':'Terminal',money(full.fee))+(done&&full.credit?'<button id="fee">Confirmar cargo total de terminal</button>':'')
  if($('fee'))$('fee').onclick=()=>{
  const v=prompt('Cargo real de la terminal en pesos por los cuatro días')
  if(v===null)return
@@ -303,12 +384,12 @@ async function save(close,fee){
  }catch{alert('No se confirmó el registro. Revisa las ventas, la fecha y tu conexión antes de reintentar.')}
  finally{busy=false;main.inert=false;render()}
 }
-$('charge').onclick=()=>save(false)
+$('charge').onclick=()=>correction?correct(correction,false):save(false)
 
 const requested=new URLSearchParams(location.search).get('vendedor')
 const choice=['0','1'].includes(requested)?Number(requested):null
-document.querySelectorAll('[data-person]').forEach(b=>b.onclick=()=>location.href='tianguis.html?v=53&vendedor='+b.dataset.person)
-$('switch').onclick=()=>location.href='tianguis.html?v=53'
+document.querySelectorAll('[data-person]').forEach(b=>b.onclick=()=>location.href='tianguis.html?v=54&vendedor='+b.dataset.person)
+$('switch').onclick=()=>location.href='tianguis.html?v=54'
 $('reset').onclick=()=>{if(practice&&confirm('¿Borrar las ventas y cortes de práctica de ambos vendedores en esta pestaña?')){sessionStorage.removeItem(localKey);location.reload()}}
 $('google').onclick=async()=>{
  const provider=new GoogleAuthProvider()
@@ -328,7 +409,7 @@ if(choice===null){
 }else if(practice){
  seller=choice;uid='practica';store=readPractice();openSeller();main.hidden=false;render()
 }else onAuthStateChanged(auth,user=>{
- stop?.();main.hidden=true;cart=[];store={}
+ stop?.();correction=null;main.hidden=true;cart=[];store={}
  uid=user?.uid
  seller=['alex.pa.police@gmail.com','alejandropandurorivera@gmail.com'].includes(user?.email?.toLowerCase())?0:user?.email?.toLowerCase()==='pandurojp@gmail.com'?1:-1
  $('mode').hidden=true;$('choose').hidden=false;$('google').hidden=false; if(seller!==choice||!user.emailVerified){$('msg').textContent='Entra desde Administración con la cuenta de Alejandro o Juan Pablo.';return}
@@ -345,5 +426,5 @@ if(choice===null){
  },()=>{main.hidden=true;$('msg').textContent='No se pudo verificar el acceso. Vuelve a Administración.'})
 })
 let last=date()
-setInterval(()=>{if(practice!==(date()<22))return location.reload();if(date()!==last&&!busy&&!main.hidden){last=date();day=Math.max(22,Math.min(25,last));render()}},15000)
+setInterval(()=>{if(practice!==(date()<22))return location.reload();if(date()!==last&&!correction&&!busy&&!main.hidden){last=date();day=Math.max(22,Math.min(25,last));render()}},15000)
 
