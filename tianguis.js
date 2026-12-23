@@ -325,6 +325,30 @@ function balance(sales,actual){
  const tribFee=credit?Math.round(fee*sum(cards,x=>x.trib)/credit):0
  return {gross,credit,count:cards.length,fee,commission:trib/10+(gross-trib)*.15,trib:trib*.9-tribFee,dark:(gross-trib)*.85-fee+tribFee}
 }
+async function reopenShift(){
+ if(busy||correction)return
+ const d=day,person=seller,owner=uid,id=key(d,person),before=shift(d,person)
+ if(!before.closed||!days.includes(d))return
+ if(!confirm('¿Deshacer el corte de '+people[person]+' del '+d+' de diciembre? Se conservarán todas las ventas y podrás volver a cerrar el turno.'))return
+ busy=true;main.inert=true
+ try{
+ if(practice){
+ const records=readPractice()
+ records[id]={...records[id],closed:false}
+ sessionStorage.setItem(localKey,JSON.stringify(records));store=records
+ }else{
+ const ref=doc(box,id)
+ await runTransaction(db,async tx=>{
+ const current=(await tx.get(ref)).data()
+ if(!owner||owner!==auth.currentUser?.uid||person!==seller||!current?.closed||!current.updated?.isEqual(before.updated))throw Error('El corte cambió. Revisa el turno.')
+ tx.update(ref,{closed:false,updated:serverTimestamp(),reopenHistory:[...(current.reopenHistory||[]),{by:owner,at:Date.now(),previousUpdate:current.updated,salesCount:current.sales.length}]})
+ })
+ }
+ $('msg').textContent='Turno del '+d+' de diciembre reabierto.'
+ }catch(e){alert('No se pudo reabrir el turno. '+e.message)}
+ finally{busy=false;main.inert=false;render()}
+}
+
 function render(){
  const today=date(),mine=shift(day,seller),daily=people.flatMap((_,i)=>shift(day,i).sales)
  dateBar(today)
@@ -338,11 +362,13 @@ function render(){
  const b=balance(mine.sales)
  $('cut').innerHTML='<h2>'+people[seller]+' · '+day+' dic</h2>'+(mine.closed?'✓ Corte guardado'+(day<today&&today<=25?' · Las ventas adicionales actualizan el total.':''):practice?"Práctica · turno abierto":day!==today?'Fecha seleccionada':'Turno abierto')+
  row('Efectivo a dejar en caja','<strong>'+money(b.gross-b.credit)+'</strong>')+row(b.count+' vouchers a guardar',money(b.credit))+row('Mis ventas',money(b.gross))+row('Mi comisión · Darkis 15% · Tribuna 10%',money(b.commission))+
+ (!correction&&mine.closed&&(practice||today<=25)?'<button class="pay" id="reopen">Deshacer corte</button>':'')+
  (!correction&&!mine.closed&&(practice||day<=today)?'<button class="pay" id="close">Generar corte del día</button>':'')+
  '<details id="history"><summary>Ventas del día · ambos vendedores · '+money(balance(daily).gross)+'</summary>'+people.map((name,i)=>'<h3>'+name+' · '+money(balance(shift(day,i).sales).gross)+(shift(day,i).closed?' ✓':'')+'</h3>'+shift(day,i).sales.map((x,j)=>historyRow(x,j,i)).join('')).join('')+'</details>'
  if(expanded)$('history').open=true
  $('history').querySelectorAll('[data-edit]').forEach(b=>b.onclick=()=>begin(+b.dataset.edit,false))
  $('history').querySelectorAll('[data-void]').forEach(b=>b.onclick=()=>begin(+b.dataset.void,true))
+ if($('reopen'))$('reopen').onclick=reopenShift
  if($('close'))$('close').onclick=()=>save(true)
  const all=days.flatMap(d=>people.flatMap((_,i)=>shift(d,i).sales)),full=balance(all,store.fee?.amount)
  const done=practice||today>25||today===25&&people.every((_,i)=>shift(25,i).closed)
@@ -360,7 +386,7 @@ async function save(close,fee){
  const sale={saleDay:d,additional:!!shift(d,seller).closed,items:cart,amount:total(cart),trib:total(cart.filter(x=>x.jersey)),card,uid,at:Date.now()}
  if(!close&&fee==null&&Object.values(available(store,cart)).some(n=>n<0))return alert('Revisa las tallas agotadas')
  if(practice!==(date()<22))return location.reload()
- if(!confirm((practice?'PRÁCTICA · ':'')+(fee!=null?'¿Guardar cargo de '+money(fee)+'?':close?'¿Cerrar tu turno del '+d+'? Ya no podrás agregar ventas.':'¿Registrar '+money(sale.amount)+' el '+d+' de diciembre'+(sale.additional?' como adicional al corte cerrado':'')+(card?' con tarjeta? Guarda el voucher.':' en efectivo?'))))return
+ if(!confirm((practice?'PRÁCTICA · ':'')+(fee!=null?'¿Guardar cargo de '+money(fee)+'?':close?'¿Cerrar tu turno del '+d+'? Podrás reabrirlo con Deshacer corte.':'¿Registrar '+money(sale.amount)+' el '+d+' de diciembre'+(sale.additional?' como adicional al corte cerrado':'')+(card?' con tarjeta? Guarda el voucher.':' en efectivo?'))))return
  busy=true;main.inert=true
  try{
  if(practice)writePractice(d,close,fee,sale)
@@ -388,8 +414,8 @@ $('charge').onclick=()=>correction?correct(correction,false):save(false)
 
 const requested=new URLSearchParams(location.search).get('vendedor')
 const choice=['0','1'].includes(requested)?Number(requested):null
-document.querySelectorAll('[data-person]').forEach(b=>b.onclick=()=>location.href='tianguis.html?v=55&vendedor='+b.dataset.person)
-$('switch').onclick=()=>location.href='tianguis.html?v=55'
+document.querySelectorAll('[data-person]').forEach(b=>b.onclick=()=>location.href='tianguis.html?v=56&vendedor='+b.dataset.person)
+$('switch').onclick=()=>location.href='tianguis.html?v=56'
 $('reset').onclick=()=>{if(practice&&confirm('¿Borrar las ventas y cortes de práctica de ambos vendedores en esta pestaña?')){sessionStorage.removeItem(localKey);location.reload()}}
 $('google').onclick=async()=>{
  const provider=new GoogleAuthProvider()
