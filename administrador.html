@@ -516,7 +516,7 @@ function connect(ctx){
  done.disabled=true
  try{await sdk.runTransaction(cloud,async tx=>{
  const current=(await tx.get(ref)).data()
- if(current.delivered||JSON.stringify(current.entries)!==JSON.stringify(data.entries))throw Error('Verifica de nuevo el corte')
+ if(current.delivered||current.entries.length!==data.entries.length||current.entries.some((x,i)=>Object.keys({...x,...data.entries[i]}).some(k=>x[k]!==data.entries[i][k])))throw Error('Verifica de nuevo el corte')
  const entries=current.entries.map(x=>({...x,note:x.note.replace('entrega física por realizar','efectivo entregado y confirmado')}))
  tx.update(ref,{entries,delivered:true,deliveredBy:user.uid,confirmedAt:sdk.serverTimestamp()})
  })}catch(e){status.textContent=e.message;done.disabled=false}
