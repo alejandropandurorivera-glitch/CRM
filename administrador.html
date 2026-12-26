@@ -492,14 +492,14 @@ function connect(ctx){
  if(!new URLSearchParams(location.search).has('corteManual'))return
  const form=document.createElement('form');card.append(form)
 
- form.innerHTML='<label>Fecha del pago previo <input type="date" required name="prev"></label> <select name="method"><option>Efectivo</option><option>Transferencia</option><option>Ya registrado</option></select>'+['Base','Lunes','Extras','Productos','Caja','Descuento previo','Reembolso'].map((x,i)=>'<label>'+x+'<input type="number" min="0" step="0.01" name="n'+i+'" required></label>').join('')+'<label>Desglose <textarea name="notes" required></textarea></label><p></p><button class="btn">Guardar corte manual en efectivo</button>'
+ form.innerHTML='<label>Fecha contable del pago previo <input type="date" required name="prev"></label> <select name="method"><option>Sin especificar</option><option>Efectivo</option><option>Transferencia</option><option>Ya registrado</option></select>'+['Base','Lunes','Extras','Productos','Caja','Descuento previo','Reembolso'].map((x,i)=>'<label>'+x+'<input type="number" min="0" step="0.01" name="n'+i+'" required></label>').join('')+'<label>Desglose <textarea name="notes" required></textarea></label><p></p><button class="btn">Guardar corte manual en efectivo</button>'
  const preview=form.querySelector('p'),button=form.querySelector('button')
  function build(){
  const f=new FormData(form),[base,mon,extra,products,cash,prior,refund]=Array.from({length:7},(_,i)=>Number(f.get('n'+i)))
  const net=+(base+mon+extra-products-cash-prior).toFixed(2),notes=f.get('notes')
  const expense=(id,date,amount,concept,note,payment='Efectivo',category='Sueldos')=>({id:'corte_tania_202612_'+id,date,amount,concept,payment,category,note,responsible:'Alejandro',source:'Corte administrativo'})
- const entries=[expense('21','2026-12-26',net,'Sueldo Tania · 21 al 27 dic y extras previas',notes),expense('avena','2026-12-26',refund,'Reembolso a Tania','Incluido en la entrega de efectivo','Efectivo','Materia prima')]
- if(f.get('method')!=='Ya registrado')entries.unshift(expense('14',f.get('prev'),base,'Sueldo Tania · 14 al 20 dic','Base recibida. Extras incluidas en el corte siguiente.',f.get('method')))
+ const entries=[expense('21','2026-12-26',net,'Sueldo Tania · 21 al 27 dic y extras previas',notes),expense('avena','2026-12-26',refund,'Reembolso a Tania · harina de avena','Incluido en la entrega de efectivo','Efectivo','Materia prima')]
+ if(f.get('method')!=='Ya registrado')entries.unshift(expense('14',f.get('prev'),base,'Sueldo Tania · 14 al 20 dic','Base recibida. Extras incluidas en el corte siguiente.'+(f.get('method')==='Sin especificar'?' Fecha contable de cierre semanal. Día de entrega y método sin confirmar.':''),f.get('method')))
  preview.textContent=notes+' · Efectivo $'+(net+refund).toFixed(2)
  return {base,mon,extra,products,cash,prior,refund,entries,priorDate:f.get('prev'),priorMethod:f.get('method'),ownerUid:user.uid}
  }
