@@ -462,6 +462,70 @@ function data(){return{...db,production,timeclockRecords:records,routeCuts,serve
 function toolbar(){const node=$('reportsBody');if(!node||$('brief31'))return;const card=document.createElement('section');card.id='brief31';card.className='card';card.style.cssText='padding:20px;margin-bottom:18px';card.innerHTML='<h2>Resumen de los últimos 15 días</h2><p>Usa los cortes, ingresos, gastos y producción disponibles en esta sesión. Incluye gráficas y objetivos para la semana de Guadalajara.</p><label>Hasta <input class="input" id="brief31End" type="date" value="'+lastEnd+'"></label><div class="group" style="margin-top:12px"><button id="brief31Print" class="btn primary">Abrir resumen para imprimir / PDF</button><button id="brief31Export" class="btn">Exportar datos del resumen</button></div><p id="brief31Status"></p>';node.prepend(card);$('brief31End').onchange=e=>lastEnd=e.target.value||end();$('brief31Print').onclick=async()=>{const win=window.open('','_blank');if(!win){$('brief31Status').textContent='Permite abrir la ventana del resumen para imprimirlo.';return}win.document.write('<p>Consultando los registros de Firebase…</p>');try{const remote=await window.darkisSharedSync.refreshBriefData();production=remote.productionRecords;records=remote.timeclockRecords;routeCuts=remote.routeCuts;serverAt=remote.serverAt;const doc=B.html(B.aggregate(data(),lastEnd));win.document.open();win.document.write(doc);win.document.close();win.focus();$('brief31Status').textContent='Datos consultados en Firebase: '+serverAt}catch(error){win.close();$('brief31Status').textContent='No se pudo confirmar la consulta: '+error.message+'. Reintenta; no se generó un resumen incompleto.'}};$('brief31Export').onclick=async()=>{try{const remote=await window.darkisSharedSync.refreshBriefData();production=remote.productionRecords;records=remote.timeclockRecords;routeCuts=remote.routeCuts;serverAt=remote.serverAt}catch(error){$('brief31Status').textContent='No se pudo confirmar Firebase: '+error.message;return}const blob=new Blob([JSON.stringify(data(),null,2)],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='darkis-resumen-'+lastEnd+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),30000)}}
 const previous=renderReports;renderReports=function(){previous();toolbar()};const oldPage=renderPage;renderPage=function(id=currentPage){oldPage(id);if(id==='payroll_admin')weekly()};window.DarkisAdminBrief={data,summary:()=>B.aggregate(data(),lastEnd)};
 })();
+;(()=>{
+let stop
+function connect(ctx){
+ stop?.()
+ if(ctx?.role!=='admin'||!ctx.user)return
+ const panel=document.getElementById('taniaWeeklyStats')
+ if(!panel)return
+ const card=document.getElementById('weeklyManualAdmin')||document.createElement('section')
+ card.id='weeklyManualAdmin';card.className='card';card.style.padding='18px';panel.after(card)
+ const {sdk,db:cloud,user}=ctx
+ const ref=sdk.doc(cloud,'users','nomina-darkis','expenses','tania-dic-2026-14-27')
+ const draw=data=>{
+ if(!window.darkisAdminAuthorized)return
+ card.innerHTML='<h2>Tania · Corte administrativo de diciembre</h2>'
+ if(data){
+ let changes=false
+ for(const item of data.entries){
+ if(!db.expenses.some(x=>x.id===item.id)){db.expenses.push(item);changes=true}
+ const line=document.createElement('p');line.textContent=[item.date,item.concept,'$'+item.amount.toFixed(2),item.payment,item.note].join(' · ');card.append(line)
+ }
+ if(changes)saveDB()
+ const status=document.createElement('strong');status.textContent='Liquidación registrada · 14 al 27 de diciembre · No duplicar en reportes del reloj';card.append(status)
+ return
+ }
+ const msg=document.createElement('p');card.append(msg)
+ const recent=db.expenses.filter(e=>e.date>='2026-12-14'&&(/tania|avena/i.test([e.concept,e.note,e.responsible].join(' '))||+e.amount===1050))
+ msg.textContent='Movimientos coincidentes en finanzas: '+(recent.map(x=>[x.date,x.concept,x.amount,x.payment].join(' ')).join(' / ')||'ninguno')
+ if(!new URLSearchParams(location.search).has('corteManual'))return
+ const form=document.createElement('form');card.append(form)
+
+ form.innerHTML='<label>Fecha del pago previo <input type="date" required name="prev"></label> <select name="method"><option>Efectivo</option><option>Transferencia</option><option>Ya registrado</option></select>'+['Base','Lunes','Extras','Productos','Caja','Descuento previo','Reembolso'].map((x,i)=>'<label>'+x+'<input type="number" min="0" step="0.01" name="n'+i+'" required></label>').join('')+'<label>Desglose <textarea name="notes" required></textarea></label><p></p><button class="btn">Guardar corte manual en efectivo</button>'
+ const preview=form.querySelector('p'),button=form.querySelector('button')
+ function build(){
+ const f=new FormData(form),[base,mon,extra,products,cash,prior,refund]=Array.from({length:7},(_,i)=>Number(f.get('n'+i)))
+ const net=+(base+mon+extra-products-cash-prior).toFixed(2),notes=f.get('notes')
+ const expense=(id,date,amount,concept,note,payment='Efectivo',category='Sueldos')=>({id:'corte_tania_202612_'+id,date,amount,concept,payment,category,note,responsible:'Alejandro',source:'Corte administrativo'})
+ const entries=[expense('21','2026-12-26',net,'Sueldo Tania · 21 al 27 dic y extras previas',notes),expense('avena','2026-12-26',refund,'Reembolso a Tania','Incluido en la entrega de efectivo','Efectivo','Materia prima')]
+ if(f.get('method')!=='Ya registrado')entries.unshift(expense('14',f.get('prev'),base,'Sueldo Tania · 14 al 20 dic','Base recibida. Extras incluidas en el corte siguiente.',f.get('method')))
+ preview.textContent=notes+' · Efectivo $'+(net+refund).toFixed(2)
+ return {base,mon,extra,products,cash,prior,refund,entries,priorDate:f.get('prev'),priorMethod:f.get('method'),ownerUid:user.uid}
+ }
+ form.oninput=build
+ form.onsubmit=async e=>{
+ e.preventDefault();const data=build()
+ if(!data.base||data.entries.some(x=>x.amount<=0)||data.priorDate>'2026-12-26'||!data.priorDate)return
+ if(data.entries.length===3&&recent.some(x=>+x.amount===1050))return alert('Verifica el pago previo')
+ if(!confirm(preview.textContent+' ¿Registrar en finanzas?'))return
+ button.disabled=true
+ try{await sdk.runTransaction(cloud,async tx=>{
+ if((await tx.get(ref)).exists())throw Error('Ya registrado')
+ for(const d of [14,21]){
+ const k=window.DarkisSalary.week(Date.parse('2026-12-'+d+'T12:00:00-06:00'),{name:'Tania'}).key
+ if((await tx.get(sdk.doc(cloud,'payrollWeeklyClaims',k))).exists()&&(d===21||data.entries.length===3))throw Error('Ya existe un pago semanal')
+ }
+ tx.set(ref,{...data,updatedAt:sdk.serverTimestamp()})
+ })}catch(e){msg.textContent=e.message;button.disabled=false}
+ }
+ }
+ stop=sdk.onSnapshot(ref,{includeMetadataChanges:true},snap=>{if(!snap.metadata.hasPendingWrites&&!snap.metadata.fromCache)draw(snap.data())},err=>card.textContent=err.message)
+}
+addEventListener('darkis-route-context',e=>connect(e.detail))
+addEventListener('darkis-admin-authorized',()=>connect(window.darkisRouteContext))
+connect(window.darkisRouteContext)
+})()
 </script>
 <script src="./firebase-errors.js?v=37" defer></script>
 <script src="./pricing-sync.js?v=37" defer></script><script src="./payroll-settlement.js?v=40" defer></script><script defer src="spark-operations.js?v=40"></script><script src="./shared-sync.js?v=39" defer></script>
