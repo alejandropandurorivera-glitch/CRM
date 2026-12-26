@@ -430,7 +430,32 @@ window.DarkisAdminPayroll={expenseFor,importPayments,refresh};if(payments.length
 </script>
 <script type="application/x-darkis-admin" data-admin-core src-disabled="admin-brief.js">/* Sólo se ejecuta después de autorizar Administrador. Datos vivos para PDF y respaldo. */
 (()=>{'use strict';let production=[],records=[],routeCuts=[],serverAt='';const S=window.DarkisSalary,B=window.DarkisBrief,$=id=>document.getElementById(id),end=()=>B.shift(S.date(Date.now()),-1);let lastEnd=end();
-function weekly(){const rows=new Map(records.filter(r=>S.isTania(r)&&!r.deleted).map(r=>[r.type+':'+r.timestamp,r])),stat=S.weeklyStats([...rows.values()]),p=$('taniaWeeklyStats');if(p)p.innerHTML='<h2>Tania · Sueldo fijo semanal</h2><p><strong>$1,050</strong> · '+stat.startDate+' al '+stat.endDate+' · '+stat.hours.toFixed(2)+' h registradas</p><p>'+(stat.effectiveRate==null?'Sin horas registradas para ponderar.':'Importe por hora efectiva: <strong>$'+stat.effectiveRate.toFixed(2)+'</strong>')+'</p><small>Horas informativas: no multiplican el sueldo. El gasto se registra al liquidar el reporte semanal.</small>'}
+function weekly(){const rows=new Map(records.filter(r=>S.isTania(r)&&!r.deleted).map(r=>[r.type+':'+r.timestamp,r])),stat=S.weeklyStats([...rows.values()]),p=$('taniaWeeklyStats');if(p)p.innerHTML='<h2>Tania · Sueldo fijo semanal</h2><p><strong>$1,050</strong> · '+stat.startDate+' al '+stat.endDate+' · '+stat.hours.toFixed(2)+' h registradas</p><p>'+(stat.effectiveRate==null?'Sin horas registradas para ponderar.':'Importe por hora efectiva: <strong>$'+stat.effectiveRate.toFixed(2)+'</strong>')+'</p><small>Horas informativas: no multiplican el sueldo. El gasto se registra al liquidar el reporte semanal.</small>'; if(p){
+ const list=[...rows.values()]
+ const duration=ms=>Math.floor(ms/3600000)+' h '+Math.floor(ms/60000)%60+' min '+Math.floor(ms/1000)%60+' s'
+ const local=ms=>new Date(ms).toLocaleTimeString('es-MX',{timeZone:'America/Mexico_City',hour12:false})
+ for(let n=0;n<3;n++){
+ const w=S.week(stat.start-n*604800000,{name:'Tania'})
+ const shifts=window.DarkisLedger.analyze(list,w.start,w.end,false,Date.now()).pairs
+ const ms=shifts.reduce((s,x)=>s+x.end-x.start,0)
+ const el=document.createElement('details'),head=document.createElement('summary')
+ head.textContent=w.startDate+' · '+duration(ms)+' · turnos completos'
+ el.append(head)
+ for(const x of shifts){
+ const r=document.createElement('p')
+ r.textContent=S.date(x.start)+' · '+local(x.start)+' a '+local(x.end)+' · '+duration(x.end-x.start)
+ el.append(r)
+ }
+ p.append(el)
+ }
+ const h=document.createElement('details'),title=document.createElement('summary')
+ title.textContent='Movimientos recientes de Tania';h.append(title)
+ for(const e of db.expenses.filter(x=>x.date>='2026-12-01'&&/tania/i.test([x.concept,x.note,x.responsible].join(' ')))){
+ const r=document.createElement('p');r.textContent=[e.date,e.concept,e.amount,e.payment,e.note].join(' · ');h.append(r)
+ }
+ p.append(h)
+}
+}
 const salary=document.createElement('section');salary.className='card';salary.id='taniaWeeklyStats';salary.style.cssText='padding:20px;margin:16px 0';$('payrollAdminBody').before(salary);weekly();
 addEventListener('darkis-clock-records-data',e=>{records=e.detail||[];weekly()});addEventListener('darkis-production-data',e=>production=e.detail||[]);
 function data(){return{...db,production,timeclockRecords:records,routeCuts,serverAt,clients:window.DarkisHistoryTools.mergeRoute(window.DarkisHistoryTools.read('darkis_clientes_v01')),exportedAt:new Date().toISOString(),source:'Administrador autorizado · capturas disponibles',period:{end:lastEnd,start:B.shift(lastEnd,-14)}}}
