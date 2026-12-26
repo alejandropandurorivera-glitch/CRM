@@ -375,44 +375,57 @@ function renderGifts(){
  }catch{alert('No se confirmó la cortesía. Revisa el listado.')}
  finally{busy=false;main.inert=false;render()}
  }
- if(!practice&&seller===0&&location.search.includes('ajuste57=1')){
- const report=store.gifts?.batch57
- if(report)$('gifts').insertAdjacentHTML('beforeend','<p>Registrado · '+esc(report)+'</p>')
- else{
- const b=document.createElement('button')
- b.textContent='Registrar 7 cake pops, 6 cortesías y corregir madrugada'
- b.onclick=apply57
- $('gifts').append(b)
- }
- }
 }
-async function apply57(){
- if(busy||seller!==0||practice||!confirm('¿Registrar $161 en efectivo, $230 en cortesías y mover los tickets del 24 antes de las 6 al 23?'))return
- busy=true;main.inert=true
+function renderFinal(full){
+ const settled=store.fee?.booth===50000
+ if(!settled){
+ if(seller===0&&!practice&&date()>25){
+ const b=document.createElement('button')
+ b.textContent='Conciliar cortes · 2×1 $173, terminal $38.57 y puesto $500'
+ b.onclick=finishEvent
+ $('summary').append(b)
+ }
+ return
+ }
+ const split=(d,i)=>balance((d?[d]:days).flatMap(x=>shift(x,i).sales))
+ const report=d=>'<h3>'+(d?d+' dic':'Todo el tianguis')+' · '+money(sum([0,1],i=>split(d,i).gross))+'</h3>'+people.map((n,i)=>{
+ const x=split(d,i)
+ return row(n,money(x.gross))+row('Comisión',money(x.commission))+row('Efectivo tras comisión',money(x.gross-x.credit-x.commission))
+ }).join('')
+ $('summary').insertAdjacentHTML('beforeend',row('Puesto incluido · Darkis a Tribuna',money(50000))+row('Depósitos netos',money(full.credit-full.fee))+'<details><summary>Ventas y comisiones por día</summary>'+days.map(report).join('')+report(null)+'</details>')
+ const a=split(null,0),j=split(null,1)
+ const caja=full.dark-50000,bank=full.credit-full.fee
+ const net=a.gross-a.credit-a.commission+bank-caja
+ $('summary').insertAdjacentHTML('beforeend','<h3>Liquidación · depósitos en Darkis</h3>'+row('Alejandro → caja Darkis',money(caja))+row('Juan Pablo → caja Tribuna',money(j.gross-j.credit-j.commission))+row(net>=0?'Alejandro → Tribuna':'Tribuna → Alejandro',money(Math.abs(net)))+'<small>El cruce incluye los depósitos y el puesto. Importes antes de realizar entregas.</small>')
+}
+async function finishEvent(){
+ if(busy||seller!==0||practice||date()<=25||!confirm('¿Cerrar los turnos restantes, agregar $173 en efectivo a Alejandro el 25 y aplicar $38.57 de terminal y $500 del puesto al reparto?'))return
  const owner=uid,at=Date.now()
- try{await runTransaction(db,async tx=>{
- const read=async id=>(await tx.get(doc(box,id))).data()
- const g=await read('gifts')||{entries:[]}
- if(g.batch57||!owner||auth.currentUser?.uid!==owner||seller!==0)throw Error('Revisa la sesión y el historial')
- const writes=[],log=[]
- for(const i of [0,1]){
- const a=await read(key(23,i))||{sales:[],closed:false,uid:i?null:owner},b=await read(key(24,i))
- const move=x=>Number.isFinite(x.at)&&date(x.at)===23&&x.at>=Date.parse('2026-12-24T00:00:00-06:00')
- const moved=(b?.sales||[]).filter(move)
- const extra=moved.map(x=>({...x,saleDay:23,previousDay:24,additional:!!a.closed}))
- log.push(people[i]+' '+moved.length+' tickets movidos por '+money(balance(moved).gross))
- if(moved.length)writes.push([key(24,i),{...b,sales:b.sales.filter(x=>!move(x))}])
- if(!i){
- if([...a.sales,...extra].some(x=>!x.voided&&x.items.some(t=>/cake pop/i.test(t.name))))throw Error('Verifica cake pops existentes')
- const items=['blanco','amargo'].map((s,i)=>({name:'Cake pop · Chocolate '+s,price:2300,qty:i?1:6,jersey:false,sku:''}))
- extra.push({items,amount:total(items),trib:0,card:false,uid:owner,at,saleDay:23,additional:!!a.closed,batch57:true})
+ busy=true;main.inert=true
+ try{
+ await runTransaction(db,async tx=>{
+ const feeRef=doc(box,'fee'),prev=(await tx.get(feeRef)).data()||{}
+ if(prev.booth!=null||prev.amount!=null&&prev.amount!==3857)throw Error('Revisa el reparto anterior')
+ const cuts=[],cards=[],expected=[[242000,232000],[328600,269000],[477900,423300],[0,0]]
+ for(const d of days)for(const i of [0,1]){
+ const ref=doc(box,key(d,i)),old=(await tx.get(ref)).data()
+ if(!old&&d!==25)throw Error('Falta un turno')
+ const data=old||{sales:[],uid:owner,seller:i}
+ if(balance(data.sales).gross!==expected[d-22][i]||data.sales.some(x=>x.promo58))throw Error('El corte cambió')
+ for(const x of data.sales)if(!x.voided&&x.card)cards.push([d,i,x.amount,x.trib].join('-'))
+ if(d===25&&i===0){
+ const add=items=>data.sales.push({items,amount:total(items),card:false,trib:0,saleDay:25,at:at+data.sales.length,uid:owner,additional:!!data.closed,promo58:true})
+ const line=(name,price,qty=1)=>({sku:'',name:name+' · 2×1',price,qty,jersey:false})
+ add([line('Cake pop · Chocolate amargo',1150),line('Cake pop · Chocolate blanco',1150)])
+ add([line('Darkis Bites',3750,4)])
  }
- if(extra.length)writes.push([key(23,i),{...a,...(a.closed?{originalCount:a.originalCount??a.sales.length}:{}),sales:[...a.sales,...extra]}])
+ if(!data.closed||d===25&&i===0)cuts.push([ref,data])
  }
- const gifts=[[22,'Capuchino',55,2],[22,'Brownie Clásico',30,1],[22,'Vaso de leche',30,2],[23,'Brownie Clásico',30,1]].map(([day,name,p,qty])=>({day,name,price:p*100,qty,at,uid:owner}))
- writes.push(['gifts',{...g,uid:owner,entries:[...g.entries,...gifts],batch57:log.join(' · ')}])
- for(const [id,data] of writes)tx.set(doc(box,id),{...data,updated:serverTimestamp()})
- })}catch(e){alert(e.message)}
+ if(cards.join()!=='23-1-45000-45000,24-0-50000-50000'||!owner||auth.currentUser?.uid!==owner||seller!==0)throw Error('Revisa los vouchers y la sesión')
+ for(const [ref,data] of cuts)tx.set(ref,{...data,closed:true,closedBy:owner,updated:serverTimestamp()})
+ tx.set(feeRef,{...prev,amount:3857,booth:50000,netDeposits:[43173,47970],uid:owner,updated:serverTimestamp()})
+ })
+ }catch(e){$('msg').textContent='No se completó el cierre. '+e.message}
  finally{busy=false;main.inert=false;render()}
 }
 
@@ -440,7 +453,8 @@ function render(){
  if($('close'))$('close').onclick=()=>save(true)
  const all=days.flatMap(d=>people.flatMap((_,i)=>shift(d,i).sales)),full=balance(all,store.fee?.amount)
  const done=practice||today>25||today===25&&people.every((_,i)=>shift(25,i).closed)
- $('summary').innerHTML='<h2>Reparto '+(done?'del evento':'provisional')+' · 22–25 dic</h2>'+row('Venta total',money(full.gross))+row('Cortesías · sin cobro',money(total(store.gifts?.entries||[])))+row('Darkis',money(full.dark))+row('Tribuna Studio',money(full.trib))+people.map((n,i)=>row(n+' · comisión',money(sum(days,d=>balance(shift(d,i).sales).commission)))).join('')+row(store.fee?.amount!=null?'Terminal · real':store.fee?.review?'Terminal · reconfirmar':'Terminal · 4.06%',money(full.fee))+(done&&full.credit?'<button id="fee">Confirmar cargo total de terminal</button>':'')
+ $('summary').innerHTML='<h2>Reparto '+(done?'del evento':'provisional')+' · 22–25 dic</h2>'+row('Venta total',money(full.gross))+row('Cortesías · sin cobro',money(total(store.gifts?.entries||[])))+row('Darkis',money(full.dark-(store.fee?.booth||0)))+row('Tribuna Studio',money(full.trib+(store.fee?.booth||0)))+people.map((n,i)=>row(n+' · comisión',money(sum(days,d=>balance(shift(d,i).sales).commission)))).join('')+row(store.fee?.amount!=null?'Terminal · real':store.fee?.review?'Terminal · reconfirmar':'Terminal · 4.06%',money(full.fee))+(done&&full.credit&&store.fee?.amount==null?'<button id="fee">Confirmar cargo total de terminal</button>':'')
+ renderFinal(full)
  if($('fee'))$('fee').onclick=()=>{
  const v=prompt('Cargo real de la terminal en pesos por los cuatro días')
  if(v===null)return
@@ -462,7 +476,7 @@ async function save(close,fee){
  else await runTransaction(db,async tx=>{
  const prev=(await tx.get(ref)).data()||{sales:[]}
  if(auth.currentUser?.uid!==uid)throw Error()
- if(fee!=null){tx.set(ref,{amount:fee,uid,updated:serverTimestamp()});return}
+ if(fee!=null){tx.set(ref,{...(store.fee||{}),amount:fee,uid,updated:serverTimestamp()});return}
  if((prev.closed&&(close||d>=date()))||!!prev.closed!==sale.additional||prev.sales.length!==expected||(!close&&(date()>25||!sale.amount))||!days.includes(d))throw Error()
  if(!close&&sale.trib){
  const records={}
@@ -483,8 +497,8 @@ $('charge').onclick=()=>correction?correct(correction,false):save(false)
 
 const requested=new URLSearchParams(location.search).get('vendedor')
 const choice=['0','1'].includes(requested)?Number(requested):null
-document.querySelectorAll('[data-person]').forEach(b=>b.onclick=()=>location.href='tianguis.html?v=57&vendedor='+b.dataset.person)
-$('switch').onclick=()=>location.href='tianguis.html?v=57'
+document.querySelectorAll('[data-person]').forEach(b=>b.onclick=()=>location.href='tianguis.html?v=58&vendedor='+b.dataset.person)
+$('switch').onclick=()=>location.href='tianguis.html?v=58'
 $('reset').onclick=()=>{if(practice&&confirm('¿Borrar las ventas y cortes de práctica de ambos vendedores en esta pestaña?')){sessionStorage.removeItem(localKey);location.reload()}}
 $('google').onclick=async()=>{
  const provider=new GoogleAuthProvider()
