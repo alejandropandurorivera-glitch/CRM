@@ -473,18 +473,58 @@ function connect(ctx){
  card.id='weeklyManualAdmin';card.className='card';card.style.padding='18px';panel.after(card)
  const {sdk,db:cloud,user}=ctx
  const ref=sdk.doc(cloud,'users','nomina-darkis','expenses','tania-dic-2026-14-27')
+ const pending=document.createElement('section');pending.className='card';pending.style.padding='18px';card.after(pending)
+ const fin=sdk.doc(cloud,'users','nomina-darkis','tasks','sofia-finiquito-2026')
+ sdk.onSnapshot(fin,{includeMetadataChanges:true},snap=>{
+ if(!window.darkisAdminAuthorized||snap.metadata.fromCache||snap.metadata.hasPendingWrites)return
+ pending.replaceChildren()
+ const title=document.createElement('h2');title.textContent='Sofía · Finiquito';pending.append(title)
+ if(snap.exists()){
+ const line=document.createElement('p');line.textContent=snap.data().note;pending.append(line);return
+ }
+ const b=document.createElement('button');b.className='btn';b.textContent='Guardar nota de finiquito pendiente'
+ const note=document.createElement('textarea');note.setAttribute('aria-label','Nota de finiquito');pending.append(note,b)
+ b.onclick=async()=>{
+ const value=note.value.trim();if(!value)return
+ b.disabled=true
+ try{await sdk.runTransaction(cloud,async tx=>{
+ if((await tx.get(fin)).exists())throw Error('Ya existe')
+ tx.set(fin,{note:value,status:'pending',ownerUid:user.uid,updatedAt:sdk.serverTimestamp()})
+ })}catch(e){b.textContent=e.message;b.disabled=false}
+ }
+ })
+
  const draw=data=>{
  if(!window.darkisAdminAuthorized)return
  card.innerHTML='<h2>Tania · Corte administrativo de diciembre</h2>'
  if(data){
  let changes=false
  for(const item of data.entries){
- if(!db.expenses.some(x=>x.id===item.id)){db.expenses.push(item);changes=true}
+ const prev=db.expenses.find(x=>x.id===item.id);if(prev&&data.delivered&&prev.note!==item.note){prev.note=item.note;changes=true}if(!prev){db.expenses.push(item);changes=true}
  const line=document.createElement('p');line.textContent=[item.date,item.concept,'$'+item.amount.toFixed(2),item.payment,item.note].join(' · ');card.append(line)
  }
  if(changes)saveDB()
- const status=document.createElement('strong');status.textContent='Liquidación registrada · 14 al 27 de diciembre · No duplicar en reportes del reloj';card.append(status)
+ const status=document.createElement('strong')
+ status.textContent=data.delivered?'Tania · Efectivo entregado · Saldo $0.00 · 14 al 27 dic':'Liquidación registrada · 14 al 27 de diciembre · No duplicar en reportes del reloj'
+ card.append(status)
+ if(!data.delivered){
+ const done=document.createElement('button')
+ done.className='btn';done.textContent='Confirmar entrega del efectivo a Tania'
+ done.onclick=async()=>{
+ const amount=data.entries.filter(x=>x.date==='2026-12-26').reduce((n,x)=>n+Math.round(x.amount*100),0)
+ if(!confirm('¿Confirmar entrega de $'+(amount/100).toFixed(2)+' sin crear otro gasto?'))return
+ done.disabled=true
+ try{await sdk.runTransaction(cloud,async tx=>{
+ const current=(await tx.get(ref)).data()
+ if(current.delivered||JSON.stringify(current.entries)!==JSON.stringify(data.entries))throw Error('Verifica de nuevo el corte')
+ const entries=current.entries.map(x=>({...x,note:x.note.replace('entrega física por realizar','efectivo entregado y confirmado')}))
+ tx.update(ref,{entries,delivered:true,deliveredBy:user.uid,confirmedAt:sdk.serverTimestamp()})
+ })}catch(e){status.textContent=e.message;done.disabled=false}
+ }
+ card.append(done)
+ }
  return
+
  }
  const msg=document.createElement('p');card.append(msg)
  const recent=db.expenses.filter(e=>e.date>='2026-12-14'&&(/tania|avena/i.test([e.concept,e.note,e.responsible].join(' '))||+e.amount===1050))
