@@ -182,8 +182,8 @@ function renderDashboard(){
 }
 function recentRows(limit){const rows=[...db.sales.map(x=>({...x,kind:'Venta',value:x.total,title:x.product})),...db.expenses.map(x=>({...x,kind:'Gasto',value:x.amount,title:x.concept}))].sort((a,b)=>(b.date+b.id).localeCompare(a.date+a.id)).slice(0,limit);return `<div class="rank-list">${rows.map(x=>`<div class="rank-item"><div><strong>${esc(x.title)}</strong><br><small>${fmtDate(x.date)} · ${esc(x.source)}</small></div><span class="amount ${x.kind==='Gasto'?'out':'in'}">${x.kind==='Gasto'?'−':'+'}${money(x.value)}</span></div>`).join('')}</div>`}
 function renderMovements(){
- const months=[...new Set([...db.sales.map(x=>x.date.slice(0,7)),...db.expenses.map(x=>x.date.slice(0,7)),...(db.cashMoves||[]).filter(x=>['Pago recibido en ruta','Cobro de crédito o consignación'].includes(x.source)).map(x=>x.date.slice(0,7))])].sort().reverse();let rows=[...db.sales.map(x=>({...x,kind:'Venta',value:x.total,title:x.product,detail:x.channel})),...db.expenses.map(x=>({...x,kind:'Gasto',value:x.amount,title:x.concept,detail:x.category})),...(db.cashMoves||[]).filter(x=>['Pago recibido en ruta','Cobro de crédito o consignación'].includes(x.source)).map(x=>({...x,kind:'Pago',value:x.amount,title:x.concept,detail:x.type}))];rows=rows.filter(x=>(movementFilter.type==='all'||x.kind.toLowerCase()===movementFilter.type)&&(movementFilter.month==='all'||x.date.startsWith(movementFilter.month))&&(!movementFilter.q||JSON.stringify(x).toLowerCase().includes(movementFilter.q.toLowerCase()))).sort((a,b)=>(b.date+b.id).localeCompare(a.date+a.id));
- $('#movementsBody').innerHTML=`<div class="toolbar"><div class="group"><input class="input search" id="movSearch" placeholder="Buscar producto, concepto o responsable" value="${esc(movementFilter.q)}"><select class="select" id="movType"><option value="all">Todos</option><option value="venta" ${movementFilter.type==='venta'?'selected':''}>Ventas</option><option value="gasto" ${movementFilter.type==='gasto'?'selected':''}>Gastos</option><option value="pago" ${movementFilter.type==='pago'?'selected':''}>Pagos recibidos</option></select><select class="select" id="movMonth"><option value="all">Todos los meses</option>${months.map(m=>`<option value="${m}" ${m===movementFilter.month?'selected':''}>${monthName(m)}</option>`).join('')}</select></div><div class="group"><button class="btn" id="exportMov">Exportar CSV</button><button class="btn primary" data-go="sale">+ Movimiento</button></div></div><div class="card table-card"><div class="table-scroll"><table class="table"><thead><tr><th>Fecha</th><th>Tipo</th><th>Detalle</th><th>Clasificación</th><th>Responsable</th><th>Fuente</th><th>Monto</th><th></th></tr></thead><tbody>${rows.slice(0,500).map(x=>`<tr><td>${fmtDate(x.date)}</td><td><span class="pill ${x.kind==='Gasto'?'expense':'sale'}">${x.kind}</span></td><td><strong>${esc(x.title)}</strong></td><td>${esc(x.detail)}</td><td>${esc(x.responsible)}</td><td>${esc(x.source)}</td><td class="amount ${x.kind==='Gasto'?'out':'in'}">${x.kind==='Gasto'?'−':'+'}${money(x.value)}</td><td>${x.kind==='Pago'?'Pago de ruta':`<button class="btn sm" data-edit="${x.kind}" data-id="${x.id}">Editar</button>`}</td></tr>`).join('')||'<tr><td colspan="8" class="empty">No hay movimientos con estos filtros.</td></tr>'}</tbody></table></div><div style="padding:12px 16px;color:var(--muted);font-size:12px">Mostrando ${Math.min(rows.length,500).toLocaleString('es-MX')} de ${rows.length.toLocaleString('es-MX')} movimientos</div></div>`;
+ const months=[...new Set([...db.sales.map(x=>x.date.slice(0,7)),...db.expenses.map(x=>x.date.slice(0,7)),...(db.cashMoves||[]).filter(x=>['Pago recibido en ruta','Cobro de crédito o consignación','Aportación de ruta'].includes(x.source)).map(x=>x.date.slice(0,7))])].sort().reverse();let rows=[...db.sales.map(x=>({...x,kind:'Venta',value:x.total,title:x.product,detail:x.channel})),...db.expenses.map(x=>({...x,kind:'Gasto',value:x.amount,title:x.concept,detail:x.category})),...(db.cashMoves||[]).filter(x=>['Pago recibido en ruta','Cobro de crédito o consignación','Aportación de ruta'].includes(x.source)).map(x=>({...x,kind:x.source==='Aportación de ruta'?'Aportación':'Pago',value:x.amount,title:x.concept,detail:x.type}))];rows=rows.filter(x=>(movementFilter.type==='all'||x.kind.toLowerCase()===movementFilter.type)&&(movementFilter.month==='all'||x.date.startsWith(movementFilter.month))&&(!movementFilter.q||JSON.stringify(x).toLowerCase().includes(movementFilter.q.toLowerCase()))).sort((a,b)=>(b.date+b.id).localeCompare(a.date+a.id));
+ $('#movementsBody').innerHTML=`<div class="toolbar"><div class="group"><input class="input search" id="movSearch" placeholder="Buscar producto, concepto o responsable" value="${esc(movementFilter.q)}"><select class="select" id="movType"><option value="all">Todos</option><option value="venta" ${movementFilter.type==='venta'?'selected':''}>Ventas</option><option value="gasto" ${movementFilter.type==='gasto'?'selected':''}>Gastos</option><option value="pago" ${movementFilter.type==='pago'?'selected':''}>Pagos recibidos</option></select><select class="select" id="movMonth"><option value="all">Todos los meses</option>${months.map(m=>`<option value="${m}" ${m===movementFilter.month?'selected':''}>${monthName(m)}</option>`).join('')}</select></div><div class="group"><button class="btn" id="exportMov">Exportar CSV</button><button class="btn primary" data-go="sale">+ Movimiento</button></div></div><div class="card table-card"><div class="table-scroll"><table class="table"><thead><tr><th>Fecha</th><th>Tipo</th><th>Detalle</th><th>Clasificación</th><th>Responsable</th><th>Fuente</th><th>Monto</th><th></th></tr></thead><tbody>${rows.slice(0,500).map(x=>`<tr><td>${fmtDate(x.date)}</td><td><span class="pill ${x.kind==='Gasto'?'expense':'sale'}">${x.kind}</span></td><td><strong>${esc(x.title)}</strong></td><td>${esc(x.detail)}</td><td>${esc(x.responsible)}</td><td>${esc(x.source)}</td><td class="amount ${x.kind==='Gasto'?'out':'in'}">${x.kind==='Gasto'?'−':'+'}${money(x.value)}</td><td>${x.kind==='Aportación'?'Sin efectivo':x.kind==='Pago'?'Pago de ruta':`<button class="btn sm" data-edit="${x.kind}" data-id="${x.id}">Editar</button>`}</td></tr>`).join('')||'<tr><td colspan="8" class="empty">No hay movimientos con estos filtros.</td></tr>'}</tbody></table></div><div style="padding:12px 16px;color:var(--muted);font-size:12px">Mostrando ${Math.min(rows.length,500).toLocaleString('es-MX')} de ${rows.length.toLocaleString('es-MX')} movimientos</div></div>`;
  $('#movSearch').oninput=e=>{movementFilter.q=e.target.value;clearTimeout(renderMovements.t);renderMovements.t=setTimeout(renderMovements,180)};$('#movType').onchange=e=>{movementFilter.type=e.target.value;renderMovements()};$('#movMonth').onchange=e=>{movementFilter.month=e.target.value;renderMovements()};$('#exportMov').onclick=()=>exportCSV(rows);$$('[data-edit]').forEach(b=>b.onclick=()=>editMovement(b.dataset.edit,b.dataset.id));bindGo();
 }
 function renderSale(){if(!cart.length)addCartRow();const day=latestDate();$('#saleBody').innerHTML=`<div class="form-layout"><div class="card form-card"><h2>Nueva venta</h2><p>Agrega uno o varios productos. El precio cambia según el canal.</p><div class="form-grid"><div class="field"><label>Fecha</label><input class="input" type="date" id="saleDate" value="${day}"></div><div class="field"><label>Canal</label><select class="select" id="saleChannel"><option>Venta Local</option><option>Venta Ruta</option><option>Evento especial</option></select></div><div class="field"><label>Ruta o punto</label><select class="select" id="saleRoute">${options(db.catalogs.routes,'Local Darkis')}</select></div><div class="field"><label>Turno</label><select class="select" id="saleShift"><option>Matutino</option><option>Vespertino</option><option>Sin turno</option></select></div><div class="field"><label>Método de pago</label><select class="select" id="salePayment">${options(db.catalogs.payments,'Efectivo (caja)')}</select></div><div class="field"><label>Responsable</label><select class="select" id="saleResponsible">${options(db.catalogs.people,'No especificado')}</select></div></div><div class="cart"><div class="cart-row cart-head"><span>Producto</span><span>Cantidad</span><span>Precio</span><span>Total</span><span></span></div><div id="cartRows"></div></div><button class="btn" id="addCart" style="margin-top:12px">+ Agregar producto</button><div class="field" style="margin-top:16px"><label>Notas</label><textarea class="input" id="saleNote" placeholder="Pedido, cliente o aclaración"></textarea></div></div><aside class="summary-box"><h3>Resumen de venta</h3><div class="summary-line"><span>Productos</span><b id="cartQty">0</b></div><div class="summary-line"><span>Canal</span><b id="cartChannel">Venta Local</b></div><div class="summary-total"><span>Total</span><span id="cartTotal">$0</span></div><button class="btn primary" id="saveSale">Guardar venta</button></aside></div>`;renderCartRows();$('#addCart').onclick=()=>{addCartRow();renderCartRows()};$('#saleChannel').onchange=()=>{const c=$('#saleChannel').value;$('#saleRoute').value=c==='Venta Local'?'Local Darkis':($('#saleRoute').value==='Local Darkis'?'Ruta sin especificar':$('#saleRoute').value);cart.forEach(x=>x.price=productPrice(x.product,c));renderCartRows()};$('#saveSale').onclick=saveSale;
@@ -562,6 +562,58 @@ function connect(ctx){
  }
  stop=sdk.onSnapshot(ref,{includeMetadataChanges:true},snap=>{if(!snap.metadata.hasPendingWrites&&!snap.metadata.fromCache)draw(snap.data())},err=>card.textContent=err.message)
 }
+addEventListener('darkis-route-context',e=>connect(e.detail))
+addEventListener('darkis-admin-authorized',()=>connect(window.darkisRouteContext))
+connect(window.darkisRouteContext)
+})()
+;(()=>{
+const day='2026-12-26',id='aporte-ruta-'+day
+let record,ctx,stop
+function connect(c){
+ stop?.();ctx=c;record=undefined
+ if(c?.role!=='admin')return
+ const ref=c.sdk.doc(c.db,'users','darkis-finanzas','cuts',id)
+ stop=c.sdk.onSnapshot(ref,{includeMetadataChanges:true},s=>{
+ if(s.metadata.fromCache||s.metadata.hasPendingWrites||ctx!==c)return
+ record=s.data()||null
+ if(record){db.cashMoves=db.cashMoves||[];if(!db.cashMoves.some(x=>x.id===id)){db.cashMoves.push(record.move);saveDB()}}
+ draw()
+ })
+}
+function draw(){
+ const area=document.getElementById('cashBody')
+ document.getElementById('waiveRoute')?.remove()
+ if(!area||ctx?.role!=='admin'||!window.darkisAdminAuthorized||record===undefined||document.getElementById('cashQuery')?.value!==day)return
+ const panel=document.createElement('section');panel.id='waiveRoute';panel.className='card pad';area.prepend(panel)
+ const title=document.createElement('h2');title.textContent='Conciliación de ruta · 26 dic 2026';panel.append(title)
+ const cash=db.sales.filter(x=>x.date===day&&x.channel==='Venta Ruta'&&x.responsible==='Repartidor').reduce((n,x)=>n+Math.round(x.total*100),0)
+ const expenses=db.expenses.filter(x=>x.date===day&&['corte_tania_202612_21','corte_tania_202612_avena'].includes(x.id))
+ const spent=expenses.reduce((n,x)=>n+Math.round(x.amount*100),0)
+ const fmt=x=>'$'+(x/100).toFixed(2)
+ const desc=document.createElement('p');panel.append(desc)
+ if(record){
+ desc.textContent=record.move.note+' · Aportación de Alejandro '+fmt(record.cents)+' · Saldo del corte '+fmt(record.cash+record.cents-record.spent)+' · Sin retiro ni reembolso.'
+ if(cash&&cash!==record.cash)desc.textContent+=' Hay diferencias posteriores en la ruta.'
+ return
+ }
+ if(!cash||expenses.length!==2||spent<=cash){desc.textContent='Sin diferencia a favor del repartidor disponible para compensar.';return}
+ const note='Ruta '+fmt(cash)+' − pago de Tania '+fmt(spent)
+ desc.textContent=note+' · Diferencia a favor de Alejandro '+fmt(spent-cash)
+ const b=document.createElement('button');b.className='btn';b.textContent='Saldar como aportación de Alejandro sin reembolso';panel.append(b)
+ b.onclick=async()=>{
+ if(!confirm('¿Compensar '+fmt(spent-cash)+' sin entrada física de dinero ni venta adicional?'))return
+ b.disabled=true
+ const {sdk,db:cloud,user}=ctx,ref=sdk.doc(cloud,'users','darkis-finanzas','cuts',id)
+ try{await sdk.runTransaction(cloud,async tx=>{
+ const prev=await tx.get(ref)
+ if(prev.exists())throw Error('Ya registrado')
+ const payroll=(await tx.get(sdk.doc(cloud,'users','nomina-darkis','expenses','tania-dic-2026-14-27'))).data()
+ if(!payroll?.delivered||payroll.entries.filter(x=>x.date===day).reduce((n,x)=>n+Math.round(x.amount*100),0)!==spent)throw Error('Verifica el pago')
+ tx.set(ref,{cash,spent,cents:spent-cash,ownerUid:user.uid,updatedAt:sdk.serverTimestamp(),move:{id,date:day,amount:(spent-cash)/100,source:'Aportación de ruta',type:'Compensación sin efectivo',responsible:'Alejandro',concept:'Reembolso de ruta condonado',note}})
+ })}catch(e){desc.textContent=e.message;b.disabled=false}
+ }
+}
+const prior=renderCash;renderCash=function(...args){prior(...args);draw()}
 addEventListener('darkis-route-context',e=>connect(e.detail))
 addEventListener('darkis-admin-authorized',()=>connect(window.darkisRouteContext))
 connect(window.darkisRouteContext)
