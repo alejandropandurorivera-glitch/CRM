@@ -6,7 +6,7 @@ const quantity=(s,k)=>Number(s[k+'Total'])||(s[k]||[]).reduce((n,r)=>n+Number(r.
 // Regresión ridge pequeña entrenada en las visitas anteriores de este punto.
 function forecast(rows){const history=rows.slice().sort((a,b)=>String(a.date).localeCompare(String(b.date))).slice(-16);if(history.length<6)return null;const scale=Math.max(1,...history.map(s=>Number(s.paid)||0)),matrix=Array.from({length:4},(_,i)=>Array.from({length:5},(_,j)=>i===j?(i===0?.01:.25):0));for(let t=1;t<history.length;t++){const prev=history[t-1],x=[1,t/history.length,(Number(prev.paid)||0)/scale,quantity(prev,'removed')/Math.max(1,quantity(prev,'delivered'))],y=(Number(history[t].paid)||0)/scale;for(let i=0;i<4;i++){for(let j=0;j<4;j++)matrix[i][j]+=x[i]*x[j];matrix[i][4]+=x[i]*y}}for(let i=0;i<4;i++){let pivot=i;for(let j=i+1;j<4;j++)if(Math.abs(matrix[j][i])>Math.abs(matrix[pivot][i]))pivot=j;[matrix[i],matrix[pivot]]=[matrix[pivot],matrix[i]];const div=matrix[i][i];if(Math.abs(div)<1e-9)return null;for(let k=i;k<5;k++)matrix[i][k]/=div;for(let j=0;j<4;j++)if(j!==i){const factor=matrix[j][i];for(let k=i;k<5;k++)matrix[j][k]-=factor*matrix[i][k]}}const last=history.at(-1),features=[1,1,(Number(last.paid)||0)/scale,quantity(last,'removed')/Math.max(1,quantity(last,'delivered'))],raw=features.reduce((n,x,i)=>n+x*matrix[i][4],0)*scale,average=history.slice(-4).reduce((n,s)=>n+(Number(s.paid)||0),0)/4;return Number.isFinite(raw)?{paid:Math.max(0,Math.min(average*1.4,Math.max(average*.6,raw))),sample:history.length}:null}
 // La captura actual es provisional hasta guardar; nunca modifica el historial ni los campos.
-function suggest(client,{excludeId='',retired=0,removed=[],currentObserved=false,observedProducts=[],date:visitDate=date()}={}){
+function estimate(client,{excludeId='',retired=0,removed=[],currentObserved=false,observedProducts=[],date:visitDate=date()}={}){
  const selected=/^\d{4}-\d{2}-\d{2}$/.test(visitDate)?visitDate:date();
  const eligible=(client.sales||[]).filter(s=>s.id!==excludeId&&String(s.date||'').slice(0,10)<=selected&&(Number(s.paid)>0||quantity(s,'delivered')>0)).slice().sort((a,b)=>String(b.date).localeCompare(String(a.date))).slice(0,16),sales=eligible.slice(0,4);
  if(!sales.length)return{available:false,reason:'Sin historial suficiente. Captura un surtido inicial.'};
@@ -39,6 +39,36 @@ function suggest(client,{excludeId='',retired=0,removed=[],currentObserved=false
  for(const item of [...allocation].sort((a,b)=>b.fraction-a.fraction))if(left>0&&item.weight>0){item.qty++;left--}
  if(observed&&actualRetired>0){const highest=known.filter(x=>x.todayBack>0).sort((a,b)=>b.todayBack-a.todayBack)[0];if(highest)reason+=' '+highest.product+': '+highest.todayBack+' retirados, deja '+(allocation.find(x=>x.product===highest.product)?.qty||0)+'.';if(unknownRetired>0)reason+=' '+unknownRetired+' sin sabor identificado.'}
  return{available:true,target,paid:Math.max(0,target-actualRetired),items:allocation.filter(x=>x.qty>0).map(({product,qty})=>({product,qty})),reason,sample:sales.length,confidence:sales.length>=3?'Media':'Baja',currentObserved:observed,currentRetired:actualRetired,unknownRetired};
+}
+
+function suggest(client,options={}){
+ const base=estimate(client,options)
+ const changes=new Map()
+ for(const {product,qty} of options.removed||[]){
+  const q=Number(qty)
+  if(!Number.isInteger(q)||q<0)return {available:false,reason:'Revisa las cantidades de cambio.'}
+  if(q&&flavors.includes(product))changes.set(product,(changes.get(product)||0)+q)
+ }
+ const identified=[...changes.values()].reduce((n,q)=>n+q,0)
+ const floor=Math.max(identified,base.currentRetired||0,Number(options.retired)||0)
+ if(!floor)return base
+ if(!Number.isSafeInteger(floor)||floor>flavors.length*10000)return {available:false,reason:'Revisa las cantidades de cambio.'}
+ const target=Math.max(floor,base.available?base.target:0)
+ const weights=base.items?.length?base.items:[...changes].map(([product,qty])=>({product,qty}))
+ if(!weights.length)weights.push({product:flavors[0],qty:1})
+ const weight=weights.reduce((n,x)=>n+x.qty,0)
+ const extra=target-identified
+ const fractions=weights.map(x=>{
+  const share=x.qty*extra/weight
+  changes.set(x.product,(changes.get(x.product)||0)+Math.floor(share))
+  return {product:x.product,fraction:share%1}
+ }).sort((a,b)=>b.fraction-a.fraction)
+ let left=target
+ for(const [key,q] of changes){changes.set(key,Math.min(q,10000));left-=changes.get(key)}
+ for(const x of fractions)if(left&&changes.get(x.product)<10000){changes.set(x.product,changes.get(x.product)+1);left--}
+ if(left)return {available:false,reason:'Distribuye al menos '+floor+' piezas para los cambios.'}
+ const items=[...changes].filter(([,qty])=>qty>0).map(([product,qty])=>({product,qty}))
+ return {...base,items,available:true,target,paid:target-floor,currentRetired:floor,currentObserved:true,reason:'Deja '+target+' piezas: '+floor+' para cambio y '+(target-floor)+' adicionales.'}
 }
 window.DarkisRouteInsights={suggest,forecast,reception,daysFor,days};
 })();
