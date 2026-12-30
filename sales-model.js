@@ -15,12 +15,15 @@ function automaticBill({client={},date,delivered=[],removed=[],prices={},overrid
  const given=collect(delivered),taken=collect(removed),paidLines=given.map(x=>({...x})),returns=taken.map(x=>({...x})),replacements=[];
  const unit=product=>Number(prices[group(product)]??window.DarkisPricing.priceFor(client,product,date));
  if([...given,...taken].some(x=>!Number.isFinite(unit(x.product))||unit(x.product)<0||unit(x.product)>10000))throw Error('Revisa los precios por producto.');
- function match(t,g){const qty=Math.min(t.qty,g.qty);if(qty){t.qty-=qty;g.qty-=qty;replacements.push({fromProduct:t.product,toProduct:g.product,qty})}}
+ const ft=window.DarkisPricing.isFT(client);function match(t,g){if(ft&&group(t.product)==="protein"&&group(g.product)!=="protein")return;const qty=Math.min(t.qty,g.qty);if(qty){t.qty-=qty;g.qty-=qty;replacements.push({fromProduct:t.product,toProduct:g.product,qty})}}
  for(const t of returns){const preferred=replacementPreferences[t.product];if(preferred){const g=paidLines.find(x=>x.product===preferred);if(!g)throw Error('Revisa el producto elegido para reponer el cambio.');match(t,g)}}
  for(const t of returns){const g=paidLines.find(g=>g.product===t.product);if(g)match(t,g)}
  for(const t of returns)if(t.qty){const candidates=paidLines.map((g,i)=>({g,i})).filter(x=>x.g.qty).sort((a,b)=>Number(group(a.g.product)!==group(t.product))-Number(group(b.g.product)!==group(t.product))||Math.abs(unit(a.g.product)-unit(t.product))-Math.abs(unit(b.g.product)-unit(t.product))||a.i-b.i);for(const {g} of candidates){match(t,g);if(!t.qty)break}}
+ const proteinBack=returns.filter(x=>group(x.product)==='protein').reduce((n,x)=>n+x.qty,0);
+ const exchangeQty=ft?proteinBack:replacements.filter(x=>group(x.fromProduct)==='protein'&&group(x.toProduct)==='classic').reduce((n,x)=>n+x.qty,0);
+ const exchangeUnit=ft?Math.round(unit('Protein brownie')*100):Math.max(0,Math.round(unit('Protein brownie')*100)-Math.round(unit('Clásicos')*100));
  const items=paidLines.filter(x=>x.qty>0).map(x=>({...x,unitPrice:unit(x.product),priceOverride:Boolean(overrides[group(x.product)])})),quote=window.DarkisPricing.quote(client,items,date),paid=items.reduce((n,x)=>n+x.qty,0),byGroup=counts(items),unreplacedRemoved=returns.reduce((n,x)=>n+x.qty,0);
- return{...quote,paid,classicPaid:byGroup.classic,miniPaid:byGroup.mini,cookiePaid:byGroup.cookie,proteinPaid:byGroup.protein,replacements,unreplacedRemoved,unreplacedItems:returns.filter(x=>x.qty),deliveredCount:given.reduce((n,x)=>n+x.qty,0),removedCount:taken.reduce((n,x)=>n+x.qty,0),calculationVersion:33,replacementPreferences:{...replacementPreferences}};
+ return{...quote,exchangeQty,exchangeUnit,paid,classicPaid:byGroup.classic,miniPaid:byGroup.mini,cookiePaid:byGroup.cookie,proteinPaid:byGroup.protein,replacements,unreplacedRemoved,unreplacedItems:returns.filter(x=>x.qty),deliveredCount:given.reduce((n,x)=>n+x.qty,0),removedCount:taken.reduce((n,x)=>n+x.qty,0),calculationVersion:33,replacementPreferences:{...replacementPreferences}};
 }
 const stamp=v=>typeof v==='number'?v:Date.parse(v)||0;
 function mergeClients(local,incoming){const all=new Map((local||[]).filter(c=>c?.id).map(c=>[c.id,c]));for(const c of incoming||[])if(c?.id){const old=all.get(c.id);if(!old||stamp(c.updatedAt)>=stamp(old.updatedAt))all.set(c.id,{...old,...c,sales:old?.sales||c.sales||[]})}return [...all.values()].filter(c=>!c.deleted)}
