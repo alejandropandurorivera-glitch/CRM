@@ -1,0 +1,33 @@
+body{--dk:#087eae}button,a,input,select,textarea{touch-action:manipulation}button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,summary:focus-visible{outline:3px solid #f18a43;outline-offset:2px}
+#nav button.active,#intelLaunch{background:#087eae;color:white;border-radius:13px}#nav button,#nav a{min-height:42px}#nav button{transition:background-color .16s}#nav button:hover{background:#005d8b;color:#fff}
+.route-client-card,.sup-card,#dashboard .card,.page .panel{border-radius:18px;box-shadow:0 4px 18px #073f6110}
+.route-card-actions button,.sup-button,.report-btn{min-height:44px}
+#darkisIQ{width:min(1100px,96vw);max-width:96vw;max-height:94dvh;background:#f2f7fa;color:#173244;padding:0 20px 24px;border:0;border-radius:21px;font:15px/1.48 system-ui;overscroll-behavior:contain;box-shadow:0 22px 70px #002a4644}
+#darkisIQ::backdrop{background:#092d49aa}
+#darkisIQ header,#darkisIQ nav,.iqFilters{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+#darkisIQ header{justify-content:space-between;padding:15px 0;color:#005d8b}
+#darkisIQ h2,#darkisIQ h3{margin:0 0 5px;color:#123d54;font-size:20px}
+#darkisIQ h3{font-size:16px}
+#darkisIQ nav{position:sticky;top:0;background:#f2f7fa;padding:7px 0;z-index:2}
+#darkisIQ button,#darkisIQ input,#darkisIQ select{background:white;color:#005d8b;border:1px solid #cedde5;padding:9px 12px;border-radius:12px;min-height:42px;font:600 14px system-ui;cursor:pointer;max-width:100%}
+#darkisIQ button[aria-pressed=true],#darkisIQ button:hover{color:white;background:#005d8b}
+#darkisIQ label{font-size:12px;display:grid;gap:4px;min-width:0;flex:1}
+#darkisIQ .iqFilters{align-items:end;margin:9px 0}
+#darkisIQ details{padding:10px 0;border-bottom:1px solid #dce7ed;overflow-wrap:anywhere}
+#darkisIQ summary{cursor:pointer;color:#005d8b;font-weight:650}
+#darkisIQ p,#darkisIQ small{color:#4d6676;font-size:13px}
+.iqGrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(195px,1fr));gap:10px;margin:10px 0}
+#darkisIQ article,#darkisIQ section{background:white;border:1px solid #dae6ee;border-radius:16px;padding:16px;min-width:0}
+#darkisIQ section{margin:12px 0}
+#darkisIQ article b{display:block;color:#005d8b;font-size:clamp(18px,2vw,26px);font-variant-numeric:tabular-nums}
+#darkisIQ .iqBar{display:grid;grid-template-columns:1fr auto;text-align:left;width:100%;border:0;gap:4px;padding:8px}
+.iqBar i,.iqBar em{grid-column:1/-1;display:block;height:8px;background:#e4edf3;border-radius:10px}
+.iqScroll{overflow:auto;max-height:48vh}
+#darkisIQ table{border-collapse:collapse;min-width:100%;width:max-content;font-size:14px}
+#darkisIQ td,#darkisIQ th{text-align:left;padding:10px;border-bottom:1px solid #e2ebf0;color:#173244;white-space:nowrap}
+#darkisIQ th{position:sticky;top:0;background:#edf6fb}
+@media(max-width:650px){#darkisIQ{padding:0 11px 15px}#darkisIQ nav{flex-wrap:nowrap;overflow:auto}#darkisIQ nav button{flex-shrink:0}#darkisIQ .iqFilters{display:grid;grid-template-columns:1fr 1fr}#darkisIQ section,#darkisIQ article{padding:11px}#darkisIQ .iqGrid{gap:6px;grid-template-columns:repeat(2,minmax(0,1fr))}#darkisIQ article:first-child{grid-column:1/-1}#darkisIQ article b{font-size:16px;overflow-wrap:anywhere}#darkisIQ article:first-child b{font-size:24px}#darkisIQ input,#darkisIQ select{width:100%;font-size:16px;padding:6px}#saleForm input,#dashboard input,.sup-shell input{font-size:16px}.route-card-actions{gap:6px}#nav button{min-height:44px}}
+@media(prefers-reduced-motion:reduce){#nav button{transition:none}}
+.anaIQ{margin-top:14px;padding:14px;background:#edf7fb;border-radius:15px;color:#123d54}.anaIQ progress{accent-color:#087eae;max-width:70%}
+@media(max-width:650px){#darkisIQ nav{display:grid;grid-template-columns:repeat(6,1fr);gap:4px}#darkisIQ nav button{grid-column:span 2;padding:6px 2px;font-size:13px}#darkisIQ nav button:nth-child(n+4){grid-column:span 3}#darkisIQ .iqFilters>button{grid-column:1/-1}#darkisIQ .iqFilters{gap:5px}#darkisIQ input{min-width:0}}
+#sidebar{background:linear-gradient(160deg,#064d78,#123447)}#sidebar .nav button{color:white}#sidebar .nav button:hover,#sidebar .nav button.active{background:#087eae}

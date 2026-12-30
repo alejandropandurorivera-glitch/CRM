@@ -24,6 +24,16 @@ function estimate(client,{excludeId='',retired=0,removed=[],currentObserved=fals
   if(!touched.size||flavors.filter(p=>(previous.delivered||[]).some(x=>x.product===p&&Number(x.qty)>0)).every(p=>touched.has(p))){target=Math.min(target+1,Math.ceil(Math.max(1,lastQty)*1.15));reason='Hoy sin retirados: prueba un aumento pequeño.'}
   else reason='Sin retirados en los sabores capturados; conserva el promedio.';
  }
+ if(sales.length>=3){
+ const elapsed=(a,b)=>(Date.parse(a)-Date.parse(b))/86400000
+ const gaps=sales.slice(1).map((s,i)=>elapsed(sales[i].date,s.date)).filter(n=>n>0&&n<=60).sort((a,b)=>a-b)
+ const interval=gaps[Math.floor(gaps.length/2)],age=elapsed(selected,previous.date)
+ const same=eligible.filter(s=>s.date.slice(5,7)===selected.slice(5,7))
+ let factor=interval&&age>0?Math.max(.9,Math.min(1.1,age/interval)):1
+ if(same.length>=3&&eligible.length>=8){const avg=xs=>xs.reduce((a,s)=>a+(+s.paid||0),0)/xs.length;factor*=Math.max(.9,Math.min(1.1,avg(same)/Math.max(1,avg(eligible))))}
+ if(previous.expiryDate&&previous.expiryDate<=selected&&actualRetired)factor*=.9
+ target=Math.max(0,Math.round(target*factor))
+ }
  const known=flavors.map(product=>{
   const given=sales.reduce((n,s)=>n+(s.delivered||[]).filter(x=>x.product===product).reduce((a,x)=>a+Number(x.qty||0),0),0),returned=sales.reduce((n,s)=>n+(s.removed||[]).filter(x=>x.product===product).reduce((a,x)=>a+Number(x.qty||0),0),0);
   let weight=given*(returned>=given*.5&&returned>=2?.15:returned>0?.6:1);
@@ -41,7 +51,7 @@ function estimate(client,{excludeId='',retired=0,removed=[],currentObserved=fals
  return{available:true,target,paid:Math.max(0,target-actualRetired),items:allocation.filter(x=>x.qty>0).map(({product,qty})=>({product,qty})),reason,sample:sales.length,confidence:sales.length>=3?'Media':'Baja',currentObserved:observed,currentRetired:actualRetired,unknownRetired};
 }
 
-function suggest(client,options={}){
+function rawSuggestion(client,options={}){
  const base=estimate(client,options)
  const changes=new Map()
  for(const {product,qty} of options.removed||[]){
@@ -69,6 +79,17 @@ function suggest(client,options={}){
  if(left)return {available:false,reason:'Distribuye al menos '+floor+' piezas para los cambios.'}
  const items=[...changes].filter(([,qty])=>qty>0).map(([product,qty])=>({product,qty}))
  return {...base,items,available:true,target,paid:target-floor,currentRetired:floor,currentObserved:true,reason:'Deja '+target+' piezas: '+floor+' para cambio y '+(target-floor)+' adicionales.'}
+}
+
+function suggest(client,options={}){
+ const result=rawSuggestion(client,options)
+ if(!result.available)return result
+ result.reason='Deja '+result.target+' piezas · '+(result.currentRetired||0)+' para cambios.'
+ const M=window.DarkisInventoryModel,b=window.DarkisInventory?.state?.()
+ if(M&&b?.version){const stock=M.pool(b),short=[]
+ for(const i of result.items){let k=M.productIndex(i.product);if(k>=0&&stock[k]<i.qty)short.push(i.product+' ('+(i.qty-stock[k])+')')}
+ if(short.length)result.reason+=' Faltan en inventario: '+short.join(', ')+'. Confirma antes de entregar.'}
+ return result
 }
 window.DarkisRouteInsights={suggest,forecast,reception,daysFor,days};
 })();
