@@ -1,0 +1,55 @@
+<!doctype html><html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer">
+<title>Ruta · AP OS</title>
+<style>body{margin:0;background:#161214;color:white;font:15px system-ui}header{padding:12px}iframe{width:100%;height:78vh;background:white;border:0}button{background:#ff928a;border:0;border-radius:24px;padding:12px;font-weight:bold}button:disabled{opacity:.5}p{margin:5px}</style>
+<header><p id="msg">Entra en Repartidor con tu cuenta autorizada.</p><button disabled id="send">Actualizar AP OS</button></header>
+<iframe title="Darkisistema" id="crm"></iframe>
+<script>
+const nonce=location.hash.slice(1),frame=document.querySelector('iframe'),out=document.querySelector('#msg'),btn=document.querySelector('button')
+history.replaceState(null,'',location.pathname)
+function collect(w,today){
+ const clients=w.DarkisRouteSales.clients()
+ const shops=[],rows=[]
+ for(const c of clients){
+  if(c.deleted)continue
+  if(!['retirado','pausado'].includes(c.status)){
+   const expiry=w.DarkisSalesModel.effectiveExpiry(c)??c.stockExpiry
+   const urgent=!!expiry&&expiry<today
+   const visit=w.DarkisRouteSchedule.isGdl(c)?['warning','overdue'].includes(w.DarkisRouteSchedule.attention(c,clients,today).level):c.lastAttention&&Math.round((Date.parse(today)-Date.parse(c.lastAttention))/86400000)>=15
+   if(urgent||visit)shops.push([String(c.id),String(c.name),urgent])
+  }
+  for(const x of c.sales||[]){
+   if(x.deleted||x.externalEmployeeSale||(x.assignedEmployeeId&&x.assignedEmployeeId!=='repartidor')||x.date>today||Date.parse(today)-Date.parse(x.date)>=31*86400000)continue
+   const m=w.saleMetrics(x)
+   rows.push({...x,customerName:c.name,paid:m.paid,darkisIncome:m.darkisDue,total:m.revenue})
+  }
+ }
+ const extras=Array.from({length:31},(_,i)=>{
+  const date=new Date(Date.parse(today)-86400000*i).toISOString().slice(0,10),x=w.routeSettlement(date,0)
+  return {date,spent:Math.round(x.expenseTotal*100),added:Math.round(x.receiptTotal*100)}
+ })
+ const cuts=w.DarkisDelivery.group(rows,extras).map(y=>[y.date,y.due-y.spent+y.added,y.received-y.due,!!y.unpriced])
+ return {shops,cuts}
+}
+function read(){
+ const w=frame.contentWindow
+ if(!w.darkisSharedSync||w.document.body.classList.contains('route-locked'))throw Error('Entra en Repartidor con tu cuenta autorizada.')
+ const s=w.darkisSharedSync.accountState
+ if(s.state!=='authorized'||s.role!=='route'||!navigator.onLine||!['routeClients','routeContributions','tradeEvents','routeReceipts','routeSchedules'].every(n=>w.darkisCommercialReadState?.[n]?.state==='server'))throw Error('Esperando la sincronización de Repartidor…')
+ const today=new Intl.DateTimeFormat('sv-SE',{timeZone:'America/Mexico_City'}).format(new Date())
+ return collect(w,today)
+}
+function refresh(go){
+ btn.disabled=true
+ try{
+  const data=read()
+  const payload=btoa(unescape(encodeURIComponent(JSON.stringify(data)))).replaceAll('+','-').replaceAll('/','_').replace(/=+$/,'')
+  if(payload.length>90000)throw Error('Demasiados registros para este enlace.')
+  out.textContent=data.shops.length+' clientes · '+data.cuts.length+' días de ruta. Revisa los gastos en este navegador.'
+  btn.disabled=false
+  if(go)location.href='intent://sync/'+nonce+'/'+payload+'#Intent;scheme=aposroute18;package=mx.apos.personal.fresh;end'
+ }catch(e){out.textContent=e.message}
+}
+if(/^[0-9a-f-]{36}$/.test(nonce)&&self===top){
+ frame.src='./index.html';btn.onclick=()=>refresh(true);setInterval(()=>refresh(false),2200)
+}else out.textContent='Inicia la conexión desde AP OS.'
+</script></html>
