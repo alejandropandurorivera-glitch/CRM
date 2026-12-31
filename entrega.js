@@ -93,3 +93,149 @@ function open(get){
 window.DarkisDelivery={open,group,image,ftFee}
 })()
 
+
+// AP OS 19. Only the paired Android device can read the route snapshot.
+;(()=>{
+if(self!==top)return
+const linkKey='apos19:link',pending=location.hash.match(/^#ap19=([A-Za-z0-9_-]{43})$/)?.[1]
+if(pending)history.replaceState(null,'',location.pathname)
+if(!pending&&!localStorage.getItem(linkKey))return
+const dayMX=()=>new Intl.DateTimeFormat('sv-SE',{timeZone:'America/Mexico_City'}).format(new Date())
+const fmt=n=>(n/100).toLocaleString('es-MX',{style:'currency',currency:'MXN'})
+const account=()=>{
+ const a=window.darkisSharedSync?.accountState
+ if(!a?.uid||a.state!=='authorized'||a.role!=='route'||document.body.classList.contains('route-locked'))throw Error('Entra en Repartidor con tu cuenta autorizada.')
+ if(!navigator.onLine||!['routeClients','routeContributions','tradeEvents','routeReceipts','routeSchedules'].every(n=>window.darkisCommercialReadState?.[n]?.state==='server'))throw Error('Espera a que se sincronice la ruta.')
+ return a.uid
+}
+const load=()=>JSON.parse(localStorage.getItem(linkKey)||'null')
+function paired(){
+ const uid=account(),link=load()
+ if(link?.uid!==uid)throw Error('Vincula este perfil desde AP OS.')
+ return link
+}
+const historyKey=uid=>'apos19:paid:'+uid
+const receipts=uid=>JSON.parse(localStorage.getItem(historyKey(uid))||'{}')
+function collect(w,today){
+ const clients=w.DarkisRouteSales.clients()
+ const shops=[],rows=[]
+ for(const c of clients){
+  if(c.deleted)continue
+  if(!['retirado','pausado'].includes(c.status)){
+   const expiry=w.DarkisSalesModel.effectiveExpiry(c)??c.stockExpiry
+   const urgent=!!expiry&&expiry<today
+   const visit=w.DarkisRouteSchedule.isGdl(c)?['warning','overdue'].includes(w.DarkisRouteSchedule.attention(c,clients,today).level):c.lastAttention&&Math.round((Date.parse(today)-Date.parse(c.lastAttention))/86400000)>=15
+   if(urgent||visit)shops.push([String(c.id),String(c.name),urgent])
+  }
+  for(const x of c.sales||[]){
+   if(x.deleted||x.externalEmployeeSale||(x.assignedEmployeeId&&x.assignedEmployeeId!=='repartidor')||x.date>today||Date.parse(today)-Date.parse(x.date)>=31*86400000)continue
+   const m=w.saleMetrics(x)
+   rows.push({...x,customerName:c.name,paid:m.paid,darkisIncome:m.darkisDue,total:m.revenue})
+  }
+ }
+ const extras=Array.from({length:31},(_,i)=>{
+  const date=new Date(Date.parse(today)-86400000*i).toISOString().slice(0,10),x=w.routeSettlement(date,0)
+  return {date,spent:Math.round(x.expenseTotal*100),added:Math.round(x.receiptTotal*100)}
+ })
+ const cuts=w.DarkisDelivery.group(rows,extras).map(y=>[y.date,y.due-y.spent+y.added,y.received-y.due,!!y.unpriced])
+ return {shops,cuts}
+}
+async function packet(link,data){
+ const raw=Uint8Array.from(atob(link.secret.replaceAll('-','+').replaceAll('_','/')+'='),c=>c.charCodeAt(0))
+ const key=await crypto.subtle.importKey('raw',raw,'AES-GCM',false,['encrypt'])
+ const iv=crypto.getRandomValues(new Uint8Array(12))
+ const paid=Object.values(receipts(link.uid)).sort((a,b)=>a[0].localeCompare(b[0])).slice(-400)
+ const bytes=new TextEncoder().encode(JSON.stringify({...data,owner:'repartidor',at:Date.now(),paid}))
+ const body=new Uint8Array(await crypto.subtle.encrypt({name:'AES-GCM',iv},key,bytes))
+ if(body.length>67000)throw Error('Demasiados registros. Revisa la ruta.')
+ let binary=''
+ for(const n of [...iv,...body])binary+=String.fromCharCode(n)
+ return btoa(binary).replaceAll('+','-').replaceAll('/','_').replace(/=+$/,'')
+}
+function deliver(payload){location.href='intent://sync/v19/'+payload+'#Intent;scheme=aposroute18;package=mx.apos.personal.fresh;end'}
+let linked=false,last=''
+async function send(){
+ const link=paired(),data=collect(window,dayMX())
+ const payload=await packet(link,data)
+ if(paired().uid!==link.uid)throw Error('Cambió el perfil.')
+ deliver(payload)
+}
+function install(root){
+ if(!root.querySelector('.build')||root.querySelector('.ap19'))return
+ const b=document.createElement('button'),again=document.createElement('button'),msg=root.querySelector('.msg')
+ b.className='ap19';b.textContent='Confirmar entrega a Ana Rosa'
+ again.textContent='Reenviar a AP OS'
+ root.querySelector('.build').after(b,again)
+ function info(list){
+  const link=paired(),old=receipts(link.uid),now=dayMX(),rows=collect(window,now).cuts.filter(x=>list.includes(x[0]))
+  if(!list.length||rows.length!==list.length||new Set(list).size!==list.length)throw Error('Selecciona días de los últimos 31 días.')
+  for(const [d,due,fee,bad] of rows){
+   if(old[d])throw Error(d+' ya se confirmó. Puedes reenviar el corte.')
+   if(bad||![due,fee].every(n=>Number.isSafeInteger(n)&&n>=0&&n<1e11))throw Error('Revisa el corte de '+d+' antes de confirmar.')
+  }
+  return {uid:link.uid,rows,now}
+ }
+ b.onclick=async()=>{
+  b.disabled=true
+  try{
+   const list=[...root.querySelectorAll('input:checked')].map(i=>i.value)
+   const before=info(list)
+   const total=i=>fmt(before.rows.reduce((n,r)=>n+r[i],0))
+   if(!confirm('¿Ana Rosa ya recibió '+total(1)+' y conservaste '+total(2)+' de comisión en efectivo?\n'+list.join(', ')+'\nSe sumará a tus ingresos de hoy en AP OS.'))return
+   await navigator.locks.request('apos19-confirm',()=>{
+    const current=info(list)
+    if(JSON.stringify(current)!==JSON.stringify(before))throw Error('El corte cambió. Revísalo de nuevo.')
+    const old=receipts(current.uid)
+    for(const [date,due,fee] of current.rows)old[date]=[date,current.now,due,fee]
+    localStorage.setItem(historyKey(current.uid),JSON.stringify(old))
+   })
+   msg.textContent='Entrega confirmada en este dispositivo. Si AP OS no abre, pulsa Reenviar.'
+   await send()
+  }catch(e){msg.textContent=e.message}finally{b.disabled=false}
+ }
+ again.onclick=()=>send().catch(e=>msg.textContent=e.message)
+ try{
+  const old=receipts(paired().uid)
+  for(const input of root.querySelectorAll('input'))if(old[input.value]){
+   input.checked=false;input.parentElement.append(' · Entrega confirmada')
+  }
+  root.dispatchEvent(new Event('change'))
+ }catch{}
+}
+function watch(){
+ document.querySelectorAll('dialog.rpt72').forEach(install)
+}
+addEventListener('DOMContentLoaded',()=>{
+ if(!document.querySelector('[data-darkis-page="repartidor"]'))return
+ new MutationObserver(watch).observe(document.body,{childList:true})
+ if(pending){
+  const b=document.createElement('button')
+  b.style='position:fixed;top:8px;right:10px;z-index:2147483645;background:#251619;color:white;border:0;padding:12px;border-radius:24px'
+  b.textContent='Vincular AP OS'
+  b.onclick=async()=>{
+   try{
+    const uid=account()
+    if(!confirm('¿Vincular este perfil de Repartidor con AP OS en este teléfono? Se compartirán clientes por atender, cortes y entregas confirmadas.'))return
+    localStorage.setItem(linkKey,JSON.stringify({uid,secret:pending}))
+    linked=true;b.textContent='Volver a AP OS';await send()
+   }catch(e){alert(e.message)}
+  }
+  document.body.append(b)
+ }
+ // Optional background notices contain only encrypted snapshots in the tag.
+ setInterval(async()=>{
+  try{
+   if(document.hidden||pending&&!linked||Notification.permission!=='granted'||!navigator.serviceWorker.controller)return
+   const link=paired(),data=collect(window,dayMX())
+   const signature=JSON.stringify(data)
+   if(last===signature)return
+   const payload=await packet(link,data)
+   if(payload.length>16000)return
+   const reg=await navigator.serviceWorker.ready
+   if(paired().uid!==link.uid)return
+   await reg.showNotification('Darkis · Ruta actualizada',{body:'Resumen disponible para AP OS',silent:true,tag:'apos19_'+payload})
+   last=signature
+  }catch{}
+ },60000)
+})
+})()
