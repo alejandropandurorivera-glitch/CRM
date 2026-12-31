@@ -18,27 +18,38 @@ function group(rows,extras){
  for(let x of extras){let y=day(x.date);y.spent+=x.spent;y.added+=x.added}
  return [...byDay.values()].filter(y=>y.paid||y.notes.length||y.received||y.spent||y.added||y.due).sort((a,b)=>a.date.localeCompare(b.date))
 }
-function image(rows){
+async function image(rows){
  const notes=rows.flatMap(y=>y.notes.map(n=>({...n,date:y.date}))),due=sum(rows,'due'),received=sum(rows,'received'),spent=sum(rows,'spent'),added=sum(rows,'added'),net=due-spent+added
  if(!Number.isSafeInteger(net)||!Number.isSafeInteger(received))throw Error('Faltan datos de cobro. Revisa las visitas.')
- const c=document.createElement('canvas');c.width=1080;c.height=905+rows.length*80+notes.length*91
- const g=c.getContext('2d'),ink='#12364d',blue='#087eae',muted='#43637a',white='#ffffff'
+ const c=document.createElement('canvas');c.width=1080;c.height=1190+rows.length*80+notes.length*91
+ const g=c.getContext('2d'),ink='#432d24',blue='#087eae',muted='#677f89',white='#ffffff'
  function rect(y,h,color){g.fillStyle=color;g.fillRect(0,y,c.width,h)}
- function label(s,x,y,size,color=ink,right=false,bold=false,max=945){g.fillStyle=color;g.font=(bold?'700 ':'500 ')+size+'px "Segoe UI", Arial,sans-serif';g.textAlign=right?'right':'left';g.fillText(s,x,y,max)}
- function line(s,v,y){label(s,64,y,32);label(money(v),1016,y,34,ink,true,true)}
- rect(0,c.height,white);rect(0,284,blue)
- label('DARKIS    /    RUTAS                                     ANA ROSA',64,63,30,white,false,true)
- label(net<0?'Reembolso de ruta':'Efectivo por entregar',64,134,44,white)
- label(money(Math.abs(net)),60,236,92,white,false,true)
- let y=356
- label('Fecha',64,y,28,muted);label('Piezas',474,y,28,muted,true);label('Cobrado',738,y,28,muted,true);label('Darkis',1016,y,28,muted,true)
- for(let d of rows){y+=80;rect(y-54,72,'#f0f7fa');label(date(d.date),64,y,32);label(d.paid,474,y,32,ink,true);label(money(d.received),738,y,32,ink,true);label(money(d.due),1016,y,32,ink,true,true)}
- y+=86;line('Cobrado en efectivo',received,y);line('Comisión de efectivo',due-received,y+=58);line('Otros cobros de Darkis',added,y+=58);line('Gastos de ruta',-spent,y+=58)
- y+=62;rect(y,100,'#e2f3f9');label('Notas por cobrar ('+notes.length+')',64,y+64,36,ink,false,true);label(money(sum(notes,'net')),1016,y+64,42,blue,true,true)
- y+=100
+ function label(s,x,y,size,color=ink,right=false,bold=false,max=945){g.fillStyle=color;g.font=(bold?'700 ':'500 ')+size+'px Arial,sans-serif';g.textAlign=right?'right':'left';g.fillText(s,x,y,max)}
+ function line(s,v,y){label(s,64,y,32);label(money(v||0),1016,y,34,ink,true,true)}
+
+ const credit=sum(notes,'net'),total=received+credit
+ if(!Number.isSafeInteger(total))throw Error('Revisa los importes de las notas.')
+ rect(0,c.height,'#fff9ef');rect(0,270,blue)
+ let logo=new Image();logo.src='./logo.png'
+ try{await logo.decode();let scale=Math.min(328/logo.width,150/logo.height);g.drawImage(logo,64,20,logo.width*scale,logo.height*scale)}catch{label('Darkis',64,130,82,white,false,true)}
+ label('REPORTE DE RUTA',64,220,33,white,false,true)
+ label('Entrega a Ana Rosa',64,340,48,'#783f29',false,true)
+ label(date(rows[0].date)+(rows.length>1?'  —  '+date(rows.at(-1).date):''),64,389,27,muted)
+ label('VENTAS POR DÍA',64,467,28,blue,false,true)
+ let y=526
+ for(let [i,k] of ['Fecha','Piezas','Efectivo','Crédito','Total'].entries())label(k,[64,366,575,780,1016][i],y,28,muted,i>0)
+ for(let d of rows){y+=80;let cr=sum(d.notes,'net');label(date(d.date),64,y,29);label(d.paid,366,y,30,ink,true);[d.received,cr,d.received+cr].forEach((v,i)=>label(money(v),[575,780,1016][i],y,30,ink,true,i===2,190))}
+ y+=80;label('TOTAL DE RUTA',64,y,34,blue,false,true);label(money(total),1016,y,42,blue,true,true)
+ y+=72;line('Cobrado en efectivo',received,y);line('Comisión de efectivo',due-received,y+=54);if(added)line('Otros cobros de Darkis',added,y+=54);if(spent)line('Gastos de ruta',-spent,y+=54)
+ y+=80;label('NOTAS POR COBRAR ('+notes.length+')',64,y,28,blue,false,true);label(money(credit),1016,y,34,blue,true,true)
+ y+=4
  for(let n of notes){y+=91;label(date(n.date)+'   ·   '+n.title+(n.number?'   #'+n.number:''),64,y-30,30,ink,false,true,706);label(money(n.net),1016,y-30,33,ink,true,true);label('Nota '+money(n.gross)+(n.discount?'   −   '+money(n.discount)+' de ajuste':'')+(n.gross-n.discount-n.net?'   ·   Abono '+money(n.gross-n.discount-n.net):''),64,y+3,25,muted)}
- label('El crédito está separado del efectivo. No acredita recepción.',64,c.height-43,27,muted)
- return c
+
+ y+=48;g.fillStyle='#ff6327';g.fillRect(52,y,976,98)
+ label(net<0?'REEMBOLSO DE RUTA':'A ENTREGAR EN EFECTIVO',76,y+61,31,white,false,true)
+ label(money(Math.abs(net)),997,y+64,42,white,true,true)
+ label('Este reporte no confirma la recepción del efectivo.',64,y+162,26,muted)
+ let out=document.createElement('canvas');out.width=1080;out.height=y+210;out.getContext('2d').drawImage(c,0,0);return out
 }
 function open(get){
  let days=get().filter(d=>d.date<=(typeof todayISO==='function'?todayISO():today())),history={}
@@ -55,10 +66,10 @@ function open(get){
  }
  function change(){result.replaceChildren();let n=inputs.filter(x=>x.checked).length;msg.textContent=pending+' días sugeridos · '+n+' seleccionados';root.querySelector('.build').disabled=!n}
  root.onchange=change;change()
- root.querySelector('.build').onclick=()=>{
+ root.querySelector('.build').onclick=async()=>{
  try{let selected=inputs.filter(x=>x.checked).map(x=>x.value),rows=get().filter(d=>selected.includes(d.date))
  if(!rows.length||rows.length!==selected.length)throw Error('Vuelve a abrir el reporte para actualizar los días.')
- let c=image(rows),name='Darkis-Ana-Rosa-'+rows.at(-1).date+'.png'
+ let c=await image(rows),name='Darkis-Ana-Rosa-'+rows.at(-1).date+'.png'
  c.toBlob(blob=>{
  if(!blob){msg.textContent='Selecciona menos días para generar la imagen.';return}
  let file=new File([blob],name,{type:'image/png'}),url=URL.createObjectURL(blob),pic=new Image(),save=document.createElement('a'),share=document.createElement('button')
