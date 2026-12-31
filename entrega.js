@@ -14,6 +14,7 @@ function group(rows,extras){
  if(!x.date||x.deleted||seen.has(x.id)||!x.id)continue
  seen.add(x.id)
  let y=day(x.date),t=x.trade
+ if(x.customerName)(y.shops??=[]).push({title:x.customerName,amount:t?t.chargeCents:Math.round(x.total*100)})
  y.paid+=Number(x.paid||0)
  if(t){
  y.received+=(t.paymentMethod==='cash'?Number(t.receivedCents):0)-Number(t.cashOut||0)
@@ -28,7 +29,7 @@ function group(rows,extras){
 async function image(rows){
  if(rows.some(d=>d.unpriced))throw Error('Falta la tarifa de una nota FT. Revisa las fechas seleccionadas.');const notes=rows.flatMap(y=>y.notes.map(n=>({...n,date:y.date}))),due=sum(rows,'due'),received=sum(rows,'received'),spent=sum(rows,'spent'),added=sum(rows,'added'),net=due-spent+added
  if(!Number.isSafeInteger(net)||!Number.isSafeInteger(received))throw Error('Faltan datos de cobro. Revisa las visitas.')
- const c=document.createElement('canvas');c.width=1080;c.height=1300+rows.length*80+notes.length*91
+ const c=document.createElement('canvas');c.width=1080;c.height=1360+rows.reduce((n,d)=>n+(!d.partial&&d.shops?.length?d.shops.length*50+75:0),0)+rows.length*80+notes.length*91
  const g=c.getContext('2d'),ink='#432d24',blue='#087eae',muted='#677f89',white='#ffffff'
  function rect(y,h,color){g.fillStyle=color;g.fillRect(0,y,c.width,h)}
  function label(s,x,y,size,color=ink,right=false,bold=false,max=945){g.fillStyle=color;g.font=(bold?'700 ':'500 ')+size+'px Arial,sans-serif';g.textAlign=right?'right':'left';g.fillText(s,x,y,max)}
@@ -52,10 +53,14 @@ async function image(rows){
  y+=4
  for(let n of notes){y+=91;label(date(n.date)+'   ·   '+n.title+(n.number?'   #'+n.number:''),64,y-30,30,ink,false,true,706);label(money(n.net),1016,y-30,33,ink,true,true);label('Nota '+money(n.gross)+(n.discount?'   −   '+money(n.discount)+' de ajuste':'')+(n.gross-n.discount-n.net?'   ·   Abono '+money(n.gross-n.discount-n.net):''),64,y+3,25,muted)}
 
+ for(const d of rows)if(!d.partial&&d.shops?.length){
+ y+=72;label('VISITAS · '+date(d.date).toUpperCase(),64,y,28,blue,false,true)
+ for(const x of d.shops){y+=50;label(x.title,64,y,28,ink,false,false,730);label(money(x.amount),1016,y,29,ink,true)}
+ }
  y+=48;g.fillStyle='#ff6327';g.fillRect(52,y,976,98)
  label(net<0?'REEMBOLSO DE RUTA':'A ENTREGAR EN EFECTIVO',76,y+61,31,white,false,true)
  label(money(Math.abs(net)),997,y+64,42,white,true,true)
- label('Este reporte no confirma la recepción del efectivo.',64,y+162,26,muted)
+ label(rows.some(d=>d.provisional)?'Provisional · Incluye una venta sin sincronizar.':'Este reporte no confirma la recepción del efectivo.',64,y+162,26,muted)
  let out=document.createElement('canvas');out.width=1080;out.height=y+210;out.getContext('2d').drawImage(c,0,0);return out
 }
 
@@ -136,6 +141,36 @@ function open(get){
  root.querySelector(fresh?'.pend':'.old').append(l)
  }
  function change(){result.replaceChildren();let n=inputs.filter(x=>x.checked).length;msg.textContent=pending+' días sugeridos · '+n+' seleccionados';root.querySelector('.build').disabled=!n}
+ let panel=document.createElement('details')
+ panel.innerHTML='<summary>Ajustes del reporte</summary><p>Venta sin sincronizar · solo para esta imagen</p><input class="name" placeholder="Cliente" aria-label="Cliente pendiente"><input class="qty" type="number" placeholder="Piezas" aria-label="Piezas pendientes"><input class="amount" type="number" placeholder="Cobro" aria-label="Cobro pendiente"><input class="fee" type="number" placeholder="Comisión" aria-label="Comisión pendiente">'
+ root.querySelector('.build').before(panel)
+ if(document.body.dataset.darkisPage==='administrador'){
+ const box=document.createElement('details')
+ box.innerHTML='<summary>Registrar gasto de ruta</summary><input type="date" aria-label="Día del gasto"><input placeholder="Concepto" aria-label="Concepto de ruta" maxlength="95"><input type="number" step="0.01" placeholder="Importe" aria-label="Importe del gasto"><select aria-label="Categoría de ruta"><option>Sueldos</option><option>Materia prima</option><option>Ventas y logística</option><option>Otros</option></select><button type="button">Guardar gasto de ruta</button><p role="status"></p>'
+ panel.before(box)
+ let [day,concept,amount]=box.querySelectorAll('input'),save=box.querySelector('button'),notice=box.querySelector('p')
+ day.value=days.at(-1)?.date||''
+ save.onclick=async()=>{
+ save.disabled=true
+ try{
+ const ctx=window.darkisRouteContext,category=box.querySelector('select').value
+ if(ctx?.role!=='admin'||window.darkisCommercialReadState?.routeExpenses?.state!=='server')throw Error('Espera la conexión de Administración con Firebase.')
+ const {sdk,db,user}=ctx,cents=Math.round(Number(amount.value)*100),date=day.value,title=concept.value.trim()
+ if(!title||!date||!Number.isSafeInteger(cents)||cents<=0)throw Error('Revisa fecha, concepto e importe.')
+ const id='ruta_'+date+'_'+encodeURIComponent(title.toLowerCase()).replaceAll('.','_')
+ const ref=sdk.doc(db,'routeExpenses',id)
+ if(!confirm('¿Registrar '+money(cents)+' de '+title+' pagados con efectivo de la ruta del '+date+'?'))return
+ await sdk.runTransaction(db,async tx=>{
+ if((await tx.get(ref)).exists())throw Error('Ya existe el gasto en esta fecha.')
+ const stamp=new Date().toISOString()
+ tx.set(ref,{ownerUid:user.uid,updatedAt:stamp,data:{id,date,category,concept:title,amount:cents/100,source:'admin-route',createdAt:stamp}})
+ })
+ notice.textContent='Guardado en Firebase. Reabre el reporte para actualizar los importes.'
+ save.hidden=true
+ }catch(e){notice.textContent=e.message}finally{save.disabled=false}
+ }
+ }
+ for(const i of root.querySelectorAll('details input:not([type=checkbox]),details select'))i.style='display:block;width:100%;height:44px;box-sizing:border-box;padding:8px;margin:5px 0;border:1px solid #aac5d2;border-radius:9px;font:16px system-ui'
  root.onchange=change;change()
  root.querySelector('.build').onclick=async()=>{
  try{let selected=inputs.filter(x=>x.checked).map(x=>x.value),rows=get().filter(d=>selected.includes(d.date))
@@ -143,6 +178,14 @@ function open(get){
  const full=rows; if(pairedDevice&&rows.some(d=>paid[d.date])&&rows.some(d=>!paid[d.date]))throw Error("En AP OS confirma las diferencias por separado del corte nuevo.")
  rows=full.map(d=>difference(d,paid[d.date]))
  if(rows.some(d=>d.review)||localStorage.getItem(paidKey)!==state)throw Error('Cambió el saldo. Reabre el reporte y revisa los movimientos.')
+ const [nm,q,a,f]=Array.from(panel.querySelectorAll('input'),i=>i.value.trim())
+ const provisional=!!(nm||q||a||f)
+ if(provisional){
+ const d=rows.at(-1),amt=Math.round(+a*100),fee=Math.round(+f*100)
+ if(!nm||!Number.isSafeInteger(+q)||+q<1||!a||!f||!(amt>0&&fee>=0&&fee<=amt)||d.partial)throw Error('Completa la venta pendiente en el último día sin liquidar.')
+ if(d.shops?.some(x=>x.title.trim().toLowerCase()===nm.toLowerCase()))throw Error('Este cliente ya aparece en la ruta. Revisa antes de sumarlo.')
+ rows=rows.slice(0,-1).concat({...d,provisional:true,paid:d.paid+(+q),received:d.received+amt,due:d.due+amt-fee,shops:[...(d.shops||[]),{title:nm+' · Sin sincronizar',amount:amt}]})
+ }
  let c=await image(rows),name='Darkis-Ana-Rosa-'+rows.at(-1).date+'.png'
  c.toBlob(blob=>{
  if(!blob){msg.textContent='Selecciona menos días para generar la imagen.';return}
@@ -159,9 +202,9 @@ function open(get){
  try{localStorage.setItem(paidKey,JSON.stringify({...paid,...Object.fromEntries(full.map(d=>[d.date,d]))}))}catch{msg.textContent='No se pudo guardar la entrega.';return}
  root.close();open(get)
  }
- if(!pairedDevice||rows.every(d=>d.partial))result.append(mark)
+ if(!provisional&&(!pairedDevice||rows.every(d=>d.partial)))result.append(mark)
  if(pairedDevice&&rows.some(d=>d.partial))mark.textContent='Confirmar solo diferencias en Darkis (sin AP OS)'
- full.forEach(d=>{if(!pairedDevice||!paid[d.date])history[d.date]=JSON.stringify(d)});try{localStorage.setItem(key,JSON.stringify(history))}catch{}
+ if(!provisional)full.forEach(d=>{if(!pairedDevice||!paid[d.date])history[d.date]=JSON.stringify(d)});try{localStorage.setItem(key,JSON.stringify(history))}catch{}
  msg.textContent='Imagen lista · '+rows.length+' días';result.scrollIntoView({block:'start'})
  },'image/png')
  }catch(e){msg.textContent=e.message}
