@@ -4,6 +4,39 @@ const realSkuSale=x=>!['Ajuste de conciliación','Venta por identificar'].includ
 const D=document,el=id=>D.getElementById(id),sync=()=>window.darkisSharedSync?.accountState
 function allowed(){let a=sync();return window.darkisAdminAuthorized&&a?.state==='authorized'&&a.uid&&a.grant?.enabled===true&&a.grant.role==='admin'&&["alex.pa.police@gmail.com","alejandropandurorivera@gmail.com"].includes(String(a.email).toLowerCase())}
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';'),num=x=>Number.isFinite(+x)?+x:0,sum=(a,f)=>a.reduce((n,x)=>n+num(f(x)),0),money=x=>x==null?'Sin dato':x.toLocaleString('es-MX',{style:'currency',currency:'MXN'}),move=(d,n)=>new Date(Date.parse(d+'T12:00Z')+n*86400000).toISOString().slice(0,10),days=(a,b)=>Math.round((Date.parse(b)-Date.parse(a))/86400000),group=(a,f)=>{let m=new Map;for(let x of a){let k=f(x)||'Sin identificar';if(!m.has(k))m.set(k,[]);m.get(k).push(x)}return [...m]},valid=x=>x&&!x.deleted&&!/tianguis/i.test([x.source,x.channel,x.route,x.category,x.saleArea,x.customerName,x.concept].join(' ')),qty=(x,k)=>num(x[k+'Total']??sum(x[k]||[],y=>y.qty)),units=x=>realSkuSale(x)&&x.saleClass!=='Cortesía'?num(x.qty):0
+let fair=null,fairLoading=false,fairError=''
+async function getFair(){
+ if(fair||fairLoading||!allowed())return
+ fairLoading=true
+ try{
+ const root='https://www.gstatic.com/firebasejs/12.19.0/',app=(await import(root+'firebase-app.js')).getApp('darkis-shared-v12'),sdk=await import(root+'firebase-firestore.js'),store=sdk.getFirestore(app)
+ const shifts=await Promise.all([22,23,24,25].flatMap(d=>[0,1].map(async i=>{
+ const key=d+'-'+i,doc=await sdk.getDoc(sdk.doc(store,'users','tianguis-navidad-2026','cuts',key))
+ return {d,i,key,value:doc.data()}
+ })))
+ const saleRows=[],charges=[]
+ for(const {d,i,key,value} of shifts){
+ if(!value)continue
+ const date='2026-12-'+d,responsible=['Alejandro','Juan Pablo'][i],base={date,responsible,source:'Tianguis 2026 · Darkis',payment:'Efectivo',fair:true}
+ let cents=0
+ value.sales.forEach((s,j)=>{
+ if(s.voided)return
+ const items=s.items.filter(x=>!x.jersey),gross=sum(items,x=>x.price*x.qty)
+ if(gross!==s.amount-s.trib||!Number.isSafeInteger(gross))throw Error('ticket')
+ cents+=gross
+ const ticketId='tn26-'+key+'-'+j
+ items.forEach((x,k)=>saleRows.push({...base,id:ticketId+'-'+k,ticketId,route:'Tianguis 2026',channel:'Tianguis',product:x.name,qty:x.qty,unitPrice:x.price/100,total:x.price*x.qty/100,publicTotal:x.price*x.qty/100,saleClass:'Venta'}))
+ })
+ if(cents)charges.push({...base,id:'tn26-fee-'+key,category:'Comisiones del Tianguis',concept:'Comisión '+responsible,amount:Math.round(cents*.15)/100})
+ }
+ if(Math.round(sum(saleRows,x=>x.total)*100)!==660100||Math.round(sum(charges,x=>x.amount)*100)!==99015)throw Error('corte')
+ charges.push({fair:true,id:'tn26-puesto',date:'2026-12-25',category:'Puesto del Tianguis',concept:'Participación de Darkis',source:'Tianguis 2026',amount:500})
+ if(allowed()){fair={saleRows,charges};fairError=''}
+ }catch{fairError='No se pudo validar el cierre del Tianguis. Totales sin el evento.'}
+ finally{fairLoading=false;schedule()}
+}
+
+
 function batches(){
  let lookup=new Map
  for(let x of [...(window.DarkisProduction?.snapshot?.()||[]),...(cache['production-data']||[])]){
@@ -15,14 +48,20 @@ const labels=['Dirección','Rutas','Producción','Equipo','Auditoría'],cache={}
 function schedule(){if(dlg?.open){clearTimeout(timer);timer=setTimeout(draw,220)}}
 for(let k of ['clock-records-data','production-data','route-clients-data','route-contributions-data','trade-data','payroll-requests','payroll-payments','inventory-changed','finance-data','data-updated','inventory-updated','trade-events-data'])addEventListener('darkis-'+k,e=>{if(Array.isArray(e.detail))cache[k]=e.detail;schedule()})
 function boot(){
- if(!allowed()){dlg?.close();dlg?.remove();launch?.remove();dlg=launch=null;return}
+ if(!allowed()){fair=null;dlg?.close();dlg?.remove();launch?.remove();dlg=launch=null;return}
  if(launch)return
  launch=D.createElement('button');launch.type='button';launch.id='intelLaunch';launch.innerHTML='◈ <span>Inteligencia Darkis</span>';el('nav').prepend(launch)
  dlg=D.createElement('dialog');dlg.id='darkisIQ';D.body.append(dlg)
- launch.onclick=e=>{e.stopPropagation();if(!allowed())return;f.from=today().slice(0,4)+'-01-01';f.to=today();dlg.showModal();draw()}
+ launch.onclick=e=>{e.stopPropagation();if(!allowed())return;f.from=today().slice(0,4)+'-01-01';f.to=today();dlg.showModal();draw();getFair()}
  dlg.onclose=e=>{e.target.innerHTML=''}
  dlg.onchange=e=>{if(e.target.name==='horizon')horizon=+e.target.value;else f[e.target.name]=e.target.value;draw()}
- dlg.onclick=e=>{let t=e.target.closest('button');if(!t)return;if(t.hasAttribute('data-closeiq'))dlg.close();else if(t.dataset.tab!=null){page=+t.dataset.tab;draw();dlg.scrollTop=0}else if(t.dataset.filter){if(t.dataset.filter==='month'){f.from=t.dataset.value+'-01';f.to=new Date(Date.parse(f.from+'T12:00Z')+31*864e5);f.to=new Date(Date.UTC(f.to.getUTCFullYear(),f.to.getUTCMonth(),0)).toISOString().slice(0,10);if(f.to>today())f.to=today()}else f[t.dataset.filter]=t.dataset.value;draw()}else if(t.dataset.goIQ||t.dataset.goiq){dlg.close();el('nav').querySelector('[data-page="'+t.dataset.goiq+'"]')?.click()}else if(t.dataset.reset){for(let k in f)delete f[k];f.from='2000-01-01';f.to=today();draw()}}
+ dlg.onclick=e=>{let t=e.target.closest('button');if(!t)return;if(t.hasAttribute('data-delivery')){
+ if(allowed())DarkisDelivery.open(()=>{
+ const rows=DarkisHistoryTools.contributions().filter(x=>valid(x)&&(!x.actorProfileId||x.actorProfileId==='repartidor'||x.actorName==='Repartidor')).map(x=>DarkisPricing.repriceContribution(x,window.DarkisAdminPricing?.matchClient(x)||{name:x.customerName}))
+ const extras=[...db.expenses.filter(x=>x.source==='Gasto de ruta').map(x=>({date:x.date,spent:Math.round(x.amount*100),added:0})),...(db.cashMoves||[]).filter(x=>['Pago recibido en ruta','Cobro de crédito o consignación'].includes(x.source)&&(!x.payment||/efectivo|cash/i.test(x.payment))).map(x=>({date:x.date,spent:0,added:Math.round(x.amount*100)}))]
+ return DarkisDelivery.group(rows,extras)
+ });return}
+ if(t.hasAttribute('data-closeiq'))dlg.close();else if(t.dataset.tab!=null){page=+t.dataset.tab;draw();dlg.scrollTop=0}else if(t.dataset.filter){if(t.dataset.filter==='month'){f.from=t.dataset.value+'-01';f.to=new Date(Date.parse(f.from+'T12:00Z')+31*864e5);f.to=new Date(Date.UTC(f.to.getUTCFullYear(),f.to.getUTCMonth(),0)).toISOString().slice(0,10);if(f.to>today())f.to=today()}else f[t.dataset.filter]=t.dataset.value;draw()}else if(t.dataset.goIQ||t.dataset.goiq){dlg.close();el('nav').querySelector('[data-page="'+t.dataset.goiq+'"]')?.click()}else if(t.dataset.reset){for(let k in f)delete f[k];f.from='2000-01-01';f.to=today();draw()}}
 }
 addEventListener('darkis-admin-ready',boot);addEventListener('darkis-access-state',boot);addEventListener('offline',()=>dlg?.close());addEventListener('pagehide',()=>dlg?.close());boot()
 const box=(title,value,sub='')=>'<article><small>'+esc(title)+'</small><b>'+esc(value)+'</b><small>'+esc(sub)+'</small></article>',panel=(title,content)=>'<section><h3>'+esc(title)+'</h3>'+content+'</section>',note=s=>'<p>'+esc(s)+'</p>',grid=(...a)=>'<div class="iqGrid">'+a.join('')+'</div>',table=(head,rows)=>rows.length?'<div class="iqScroll"><table><thead><tr>'+head.split('|').map(c=>'<th>'+esc(c)+'</th>').join('')+'</tr></thead><tbody>'+rows.map(r=>'<tr>'+r.map(v=>'<td>'+esc(v)+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>':note('Sin registros para esta selección.'),select=(k,label,a)=>'<label>'+label+'<select name="'+k+'">'+(k==='horizon'?'':'<option value="">Todos</option>')+a.map(v=>'<option '+(String(k==='horizon'?horizon:f[k])===String(v)?'selected':'')+' value="'+esc(v)+'">'+esc(v)+'</option>').join('')+'</select></label>'
@@ -30,15 +69,19 @@ function bars(a,k,format=money){let max=Math.max(1,...a.map(x=>Math.abs(x[1])));
 function draw(){
  if(!allowed()){boot();return}
  const flavor=p=>{let M=window.DarkisInventoryModel,i=/prote[ií]n/i.test(p)?12:M?.productIndex(p);return M&&i>=0?M.flavors[i]:p}
- const day=today(),all=db.sales.filter(valid),expenses=db.expenses.filter(valid),clients=cache['route-clients-data']||[],visits=(window.DarkisHistoryTools?.contributions()||[]).filter(valid),byId=new Map(clients.map(c=>[c.id,c])),city=x=>byId.get(x.customerId)?.city||x.city||'Sin ciudad',route=x=>x.customerName||x.route||'Sin punto',person=x=>x.actorName||x.responsible||x.employeeName||'Sin responsable',prod=x=>flavor(x.product)||'Sin producto',distinct=(a,fn)=>[...new Set(a.map(fn))].filter(Boolean).sort(),inDate=x=>x.date>=f.from&&x.date<=f.to,match=x=>(!f.city||city(x)===f.city)&&(!f.route||route(x)===f.route)&&(!f.person||person(x)===f.person),scope=all.filter(x=>match(x)&&(!f.product||prod(x)===f.product)),sales=scope.filter(inDate),routes=visits.filter(x=>inDate(x)&&match(x)&&(!f.product||[...x.items||[],...x.delivered||[],...x.removed||[]].some(i=>flavor(i.product)===f.product)||sales.some(y=>y.ticketId==="ext_"+x.id))),costs=expenses.filter(inDate),full=!f.product&&!f.city&&!f.route&&!f.person,amount=a=>sum(a,x=>x.total),net=amount(sales),spend=sum(costs,x=>x.amount),catalog=new Map(db.catalogs.products.map(p=>[p.name,p])),unit=x=>{let p=catalog.get(x.product),c=p?.unitCost;return c!=null&&+c>0?+c:null},costOf=a=>a.length&&a.every(x=>units(x)>0&&unit(x)!=null)?sum(a,x=>units(x)*unit(x)):null
+ const day=today(),all=db.sales.filter(valid).filter(x=>!String(x.id).startsWith('tn26-')).concat(fair?.saleRows||[]),expenses=db.expenses.filter(valid).filter(x=>!String(x.id).startsWith('tn26-')).concat(fair?.charges||[]),clients=cache['route-clients-data']||[],visits=(window.DarkisHistoryTools?.contributions()||[]).filter(valid),byId=new Map(clients.map(c=>[c.id,c])),city=x=>byId.get(x.customerId)?.city||x.city||'Sin ciudad',route=x=>x.customerName||x.route||'Sin punto',person=x=>x.actorName||x.responsible||x.employeeName||'Sin responsable',prod=x=>flavor(x.product)||'Sin producto',distinct=(a,fn)=>[...new Set(a.map(fn))].filter(Boolean).sort(),inDate=x=>x.date>=f.from&&x.date<=f.to,match=x=>(!f.city||city(x)===f.city)&&(!f.route||route(x)===f.route)&&(!f.person||person(x)===f.person),scope=all.filter(x=>match(x)&&(!f.product||prod(x)===f.product)),sales=scope.filter(inDate),routes=visits.filter(x=>inDate(x)&&match(x)&&(!f.product||[...x.items||[],...x.delivered||[],...x.removed||[]].some(i=>flavor(i.product)===f.product)||sales.some(y=>y.ticketId==="ext_"+x.id))),costs=expenses.filter(inDate),full=!f.product&&!f.city&&!f.route&&!f.person,amount=a=>sum(a,x=>x.total),net=amount(sales),spend=sum(costs,x=>x.amount),catalog=new Map(db.catalogs.products.map(p=>[p.name,p])),unit=x=>{let p=catalog.get(x.product),c=p?.unitCost;return c!=null&&+c>0?+c:null},costOf=a=>a.length&&a.every(x=>units(x)>0&&unit(x)!=null)?sum(a,x=>units(x)*unit(x)):null
  let html='<header><div><small>DARKIS / ALEJANDRO</small><h2>Inteligencia Darkis</h2></div><button data-closeiq aria-label="Cerrar">Cerrar ×</button></header><nav>'+labels.map((l,i)=>'<button aria-pressed="'+(page===i)+'" data-tab="'+i+'">'+l+'</button>').join('')+'</nav><div class="iqFilters">'+['from','to'].map((k,i)=>'<label>'+(i?'Hasta':'Desde')+'<input type="date" name="'+k+'" value="'+esc(f[k])+'" max="'+day+'"></label>').join('')+'<button data-reset="1">Todo el historial</button></div>'
  if(page!==3)html+='<details '+(full?'':'open')+'><summary>Filtros · '+(full?'Todos':[f.city,f.route,f.product,f.person].filter(Boolean).map(esc).join(' / '))+'</summary><div class="iqFilters">'+select('city','Ciudad',distinct([...all,...visits],city))+select('route','Punto',distinct([...all,...visits],route))+select('product','Producto',distinct(all,prod))+select('person','Responsable',distinct([...all,...visits],person))+'</div></details>'
- html+=note('Datos cargados en Administración · '+new Date().toLocaleTimeString('es-MX')+' · Excluye Tianguis 2026')
+ html+=note('Datos cargados en Administración · '+new Date().toLocaleTimeString('es-MX')+(f.to<'2026-12-22'||f.from>'2026-12-25'?'':fair?' · Incluye solo Darkis del Tianguis':fairError||' · Validando Tianguis…'))
  if(!f.from||!f.to||f.from>f.to){dlg.innerHTML=html+note('Revisa el intervalo de fechas.');return}
  if(page===0){
- const gross=sum(sales,x=>x.publicTotal!=null?Math.max(0,num(x.publicTotal)):Math.max(0,num(x.total))),cost=costOf(sales),cash=sum(sales,x=>x.cashAmount??(/efectivo/i.test(x.payment)?x.total:0)),cashSpent=sum(costs.filter(x=>/efectivo/i.test(x.payment)),x=>x.amount)
+ const gross=sum(sales,x=>x.publicTotal!=null?Math.max(0,num(x.publicTotal)):Math.max(0,num(x.total))),cost=costOf(sales),cash=sum(sales.filter(x=>!x.fair),x=>x.cashAmount??(/efectivo/i.test(x.payment)?x.total:0)),cashSpent=sum(costs.filter(x=>!x.fair&&/efectivo/i.test(x.payment)),x=>x.amount)
  html+=grid(box('Ventas registradas · Darkis',money(net),sum(sales,units)+' unidades vendidas'),box('Bruto al público',money(gross),'Antes de reparto y ajustes de ruta'),box('Margen bruto estimado',cost==null?'Costo incompleto':money(net-cost),'A costo de catálogo actual'))
- if(full)html+=grid(box('Gastos registrados',money(spend)),box('Ventas menos gastos',money(net-spend),'No equivale a utilidad neta'),box('Efectivo parcial',money(cash-cashSpent),'Ventas en efectivo menos gastos en efectivo. Excluye abonos y aportaciones.'))
+ if(full)html+=grid(box('Gastos registrados',money(spend)),box('Ventas menos gastos',money(net-spend),'No equivale a utilidad neta'),box('Efectivo parcial',money(cash-cashSpent),'Ventas en efectivo menos gastos en efectivo. Excluye Tianguis, abonos y aportaciones.'))
+ if(fair&&full&&f.from<='2026-12-25'&&f.to>='2026-12-22'){
+ const ev=sales.filter(x=>x.fair),fees=costs.filter(x=>x.fair)
+ html+=panel('Tianguis · solo Darkis',table('Día|Venta bruta|Comisiones|Puesto',[22,23,24,25].map(n=>'2026-12-'+n).filter(date=>inDate({date})).map(d=>[d,money(amount(ev.filter(x=>x.date===d))),money(sum(fees.filter(x=>x.date===d&&x.responsible),x=>x.amount)),money(sum(fees.filter(x=>x.date===d&&!x.responsible),x=>x.amount))]))+note('Incluido una vez · '+money(amount(ev))+' de ventas y '+money(sum(fees,x=>x.amount))+' de gastos. Sin jerseys ni terminal.'))
+ }
  if(full&&clients.length&&window.DarkisTradeModel){let ns=DarkisTradeModel.dashboard(window.DarkisAliases?.clients(clients)||clients,window.DarkisTrade?.events()||[]).notes.filter(x=>x.outstandingCents>0);html+=panel('Crédito vigente · todas las fechas','<details><summary>'+money(sum(ns,x=>x.outstandingCents)/100)+' por cobrar · '+ns.length+' notas</summary>'+table('Cliente|Fecha|Saldo',ns.map(x=>[x.clientName,x.date,money(x.outstandingCents/100)]))+'</details>')}
  if(full){
  let cuts=(db.cashCuts||[]).filter(valid).filter(inDate)
@@ -52,7 +95,7 @@ html+=panel('Ventas por mes · toca para filtrar',group(sales,x=>x.date.slice(0,
  html+=note('Para calcular utilidad neta, punto de equilibrio y cuentas por pagar completas faltan costos por vigencia, separación de gastos fijos y variables y vencimientos de proveedores.')
  }
 
- if(page===1){
+ if(page===1){html+='<button data-delivery>Generar reporte para Ana Rosa</button>';
  const paid=x=>f.product?sum(sales.filter(y=>y.ticketId==='ext_'+x.id),units):num(x.paid),count=(x,k)=>f.product?sum((x[k]||[]).filter(i=>flavor(i.product)===f.product),i=>i.qty):qty(x,k)
  const ranks=group(routes,route).map(([k,a])=>{
  a.sort((x,y)=>String(x.date).localeCompare(String(y.date)));let lines=sales.filter(x=>route(x)===k&&x.channel==='Venta Ruta'),rev=amount(lines),cost=costOf(lines),n=sum(a,paid),r=sum(a,x=>count(x,'removed')),g=sum(a,x=>count(x,'delivered')),gap=a.length>1?days(a[0].date,a.at(-1).date)/(a.length-1):0,fall=a.length>=4&&sum(a.slice(-2),paid)<sum(a.slice(-4,-2),paid)*.8
@@ -77,7 +120,7 @@ html+=panel('Visitas',table('Fecha|Cliente|Vendidos|Retirados|Dejados|Caducidad'
  }
  if(page===2){
  let M=window.DarkisInventoryModel,I=window.DarkisInventory,b=I?.state(),stock=b?.version&&M?M.pool(b):null
- let recent=scope.filter(x=>x.date>=move(f.to,-27)&&x.date<=f.to&&units(x)>0),rows=group(recent,x=>{let i=/prote[ií]n/i.test(x.product)?12:M?.productIndex(x.product);return M&&i>=0?M.flavors[i]:x.product})
+ let recent=scope.filter(x=>!x.fair&&x.date>=move(f.to,-27)&&x.date<=f.to&&units(x)>0),rows=group(recent,x=>{let i=/prote[ií]n/i.test(x.product)?12:M?.productIndex(x.product);return M&&i>=0?M.flavors[i]:x.product})
  html+=panel('Demanda estimada por producto',select('horizon','Horizonte en días',[7,15,30])+note('Promedio diario vendido en los 28 días al '+f.to+' × horizonte. Existencias actuales de toda la empresa. No incluye reservas ni retiros futuros.')+table('Producto|Vendidos|Demanda|Disponibles|Producir¹|Costo catálogo',rows.map(([k,a])=>{let i=M?.productIndex(k),q=sum(a,units),est=Math.ceil(q*horizon/28),available=stock&&i>=0?stock[i]:null;return [k,q,est,available??'—',available==null||!full||f.to!==day?'—':Math.max(0,est-available),money(unit(a[0]))]}))+note('¹ Sugerencia para hoy con todos los puntos. Confirma disponibilidad antes de producir.'))
  if(stock)html+=panel('Bodega y ruta · ahora',table('Sabor|Unidades|Señal',M.activeIndices.map(i=>{let q=sum(rows.find(([k])=>k===M.flavors[i])?.[1]||[],units);return [M.flavors[i],stock[i],!full||f.to!==day?'—':!q?'Sin demanda identificada':stock[i]<q*horizon/28?'Revisar faltante':stock[i]>q*2*horizon/28?'Revisar excedente':'En rango']})))
  if(full&&window.DarkisProduction){

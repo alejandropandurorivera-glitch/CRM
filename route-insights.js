@@ -84,8 +84,39 @@ function rawSuggestion(client,options={}){
 function suggest(client,options={}){
  const result=rawSuggestion(client,options)
  if(!result.available)return result
- result.reason='Deja '+result.target+' piezas · '+(result.currentRetired||0)+' para cambios.'
- const M=window.DarkisInventoryModel,b=window.DarkisInventory?.state?.()
+ const M=window.DarkisInventoryModel,b=window.DarkisInventory?.state?.(),stock=M&&b?.version?M.pool(b):null
+ const pro='Protein brownie'
+ const removed=new Map()
+ for(const x of options.removed||[])removed.set(x.product,(removed.get(x.product)||0)+Number(x.qty||0))
+ const history=(client.sales||[]).filter(s=>!s.deleted&&s.id!==options.excludeId&&s.date<=(options.date||date())&&s.delivered?.length).sort((a,b)=>b.date.localeCompare(a.date)).slice(0,8)
+ const get=(x,k,p)=>(x[k]||[]).reduce((n,i)=>n+(i.product===p?Number(i.qty):0),0)
+ const min=Math.max(result.currentRetired||0,Number(options.retired||0),[...removed.values()].reduce((x,y)=>x+y,0))
+ const original=result.items||[]
+ const pool=flavors.map(p=>{
+ let sent=0,back=0,sold=0
+ history.forEach((x,j)=>{const w=1/(1+.25*j);sent+=get(x,'delivered',p)*w;back+=get(x,'removed',p)*w;sold+=get(x,'items',p)*w})
+ const returned=removed.get(p)||0,ratio=back/Math.max(1,sent),base=original.find(x=>x.product===p)?.qty||0
+ let weight=(sold*.65+Math.max(0,sent-back)*.35+base*.3)/(1+ratio*3)
+ let cap=returned>=3||returned&&ratio>=.35?0:returned?1:10000
+ if(p===pro&&options.noProtein)cap=0
+ if(returned)weight*=.18
+ return {product:p,weight,cap,qty:0}
+ })
+ const alternatives=pool.filter(x=>x.weight>0&&x.cap>0)
+ if((history.length&&removed.size||options.noProtein)&&alternatives.length){
+ let left=Math.max(min,result.target)
+ while(left>0){
+ let best=null
+ for(const v of alternatives)if(v.qty<v.cap&&(!best||v.weight/(v.qty+1)>best.weight/(best.qty+1)))best=v
+ if(!best)break
+ best.qty++;left--
+ }
+ if(!left)result.items=alternatives.filter(x=>x.qty).map(({product,qty})=>({product,qty}))
+ else if(options.noProtein)return {available:false,reason:'No hay otros sabores con historial suficiente. Captura manualmente al menos '+min+' piezas.'}
+ }else if(options.noProtein&&original.some(i=>i.product===pro))return {available:false,reason:'Sin historial de otros sabores. Captura el surtido manualmente. Mínimo '+min+'.'}
+ result.noProteinOption=Boolean(stock&&stock[M.productIndex(pro)]===0&&result.items.some(x=>x.product===pro))
+ result.reason='Deja '+result.target+' piezas · '+min+' para cambios.'+(options.noProtein?' Sin proteína.':'')
+
  if(M&&b?.version){const stock=M.pool(b),short=[]
  for(const i of result.items){let k=M.productIndex(i.product);if(k>=0&&stock[k]<i.qty)short.push(i.product+' ('+(i.qty-stock[k])+')')}
  if(short.length)result.reason+=' Faltan en inventario: '+short.join(', ')+'. Confirma antes de entregar.'}
