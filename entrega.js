@@ -1,5 +1,12 @@
 (()=>{
 const money=n=>new Intl.NumberFormat('es-MX',{style:'currency',currency:'MXN'}).format(n/100),date=d=>new Date(d+'T12:00:00Z').toLocaleDateString('es-MX',{day:'numeric',month:'short',year:'numeric',timeZone:'UTC'}),sum=(a,k)=>a.reduce((n,x)=>n+x[k],0),key='darkis-informes-ruta-2026-v1'
+
+function ftFee(t,name){
+ if(t.mode==='cash'||!window.DarkisPricing.isFT(name)||!(t.chargeCents>t.receivedCents))return 0
+ if(!Number.isSafeInteger(t.darkisChargeCents))return null
+ const already=t.paymentMethod==='cash'?t.receivedCents-t.cashDarkisCents:0
+ return Math.max(0,t.chargeCents-t.darkisChargeCents-already)
+}
 function group(rows,extras){
  const byDay=new Map(),seen=new Set()
  function day(d){if(!byDay.has(d))byDay.set(d,{date:d,paid:0,received:0,due:0,spent:0,added:0,notes:[]});return byDay.get(d)}
@@ -10,7 +17,7 @@ function group(rows,extras){
  y.paid+=Number(x.paid||0)
  if(t){
  y.received+=(t.paymentMethod==='cash'?Number(t.receivedCents):0)-Number(t.cashOut||0)
- y.due+=Number(t.cashDarkisCents)
+ const fee=ftFee(t,x.customerName);if(fee===null)y.unpriced=true;if(fee)y.ft=(y.ft||0)+fee; y.due+=Number(t.cashDarkisCents)-fee
  let pending=t.chargeCents-t.receivedCents
  if(t.mode!=='cash'&&pending>0)y.notes.push({title:x.customerName||'Sin nombre',net:pending,gross:t.grossCents||t.chargeCents,discount:t.exchangeCents||0,number:t.noteNumber||''})
  }else{y.received+=Math.round(x.total*100);y.due+=Math.round(x.darkisIncome*100)}
@@ -19,9 +26,9 @@ function group(rows,extras){
  return [...byDay.values()].filter(y=>y.paid||y.notes.length||y.received||y.spent||y.added||y.due).sort((a,b)=>a.date.localeCompare(b.date))
 }
 async function image(rows){
- const notes=rows.flatMap(y=>y.notes.map(n=>({...n,date:y.date}))),due=sum(rows,'due'),received=sum(rows,'received'),spent=sum(rows,'spent'),added=sum(rows,'added'),net=due-spent+added
+ if(rows.some(d=>d.unpriced))throw Error('Falta la tarifa de una nota FT. Revisa las fechas seleccionadas.');const notes=rows.flatMap(y=>y.notes.map(n=>({...n,date:y.date}))),due=sum(rows,'due'),received=sum(rows,'received'),spent=sum(rows,'spent'),added=sum(rows,'added'),net=due-spent+added
  if(!Number.isSafeInteger(net)||!Number.isSafeInteger(received))throw Error('Faltan datos de cobro. Revisa las visitas.')
- const c=document.createElement('canvas');c.width=1080;c.height=1190+rows.length*80+notes.length*91
+ const c=document.createElement('canvas');c.width=1080;c.height=1300+rows.length*80+notes.length*91
  const g=c.getContext('2d'),ink='#432d24',blue='#087eae',muted='#677f89',white='#ffffff'
  function rect(y,h,color){g.fillStyle=color;g.fillRect(0,y,c.width,h)}
  function label(s,x,y,size,color=ink,right=false,bold=false,max=945){g.fillStyle=color;g.font=(bold?'700 ':'500 ')+size+'px Arial,sans-serif';g.textAlign=right?'right':'left';g.fillText(s,x,y,max)}
@@ -40,7 +47,7 @@ async function image(rows){
  for(let [i,k] of ['Fecha','Piezas','Efectivo','Crédito','Total'].entries())label(k,[64,366,575,780,1016][i],y,28,muted,i>0)
  for(let d of rows){y+=80;let cr=sum(d.notes,'net');label(date(d.date),64,y,29);label(d.paid,366,y,30,ink,true);[d.received,cr,d.received+cr].forEach((v,i)=>label(money(v),[575,780,1016][i],y,30,ink,true,i===2,190))}
  y+=80;label('TOTAL DE RUTA',64,y,34,blue,false,true);label(money(total),1016,y,42,blue,true,true)
- y+=72;line('Cobrado en efectivo',received,y);line('Comisión de efectivo',due-received,y+=54);if(added)line('Otros cobros de Darkis',added,y+=54);if(spent)line('Gastos de ruta',-spent,y+=54)
+ y+=72;line('Cobrado en efectivo',received,y);const ft=rows.reduce((a,d)=>a+(d.ft||0),0);line('Comisión de efectivo',due+ft-received,y+=54);if(ft)line('Comisión de notas FT',-ft,y+=54);if(added)line('Otros cobros de Darkis',added,y+=54);if(spent)line('Gastos de ruta',-spent,y+=54)
  y+=80;label('NOTAS POR COBRAR ('+notes.length+')',64,y,28,blue,false,true);label(money(credit),1016,y,34,blue,true,true)
  y+=4
  for(let n of notes){y+=91;label(date(n.date)+'   ·   '+n.title+(n.number?'   #'+n.number:''),64,y-30,30,ink,false,true,706);label(money(n.net),1016,y-30,33,ink,true,true);label('Nota '+money(n.gross)+(n.discount?'   −   '+money(n.discount)+' de ajuste':'')+(n.gross-n.discount-n.net?'   ·   Abono '+money(n.gross-n.discount-n.net):''),64,y+3,25,muted)}
@@ -83,6 +90,6 @@ function open(get){
  }
  root.showModal()
 }
-window.DarkisDelivery={open,group,image}
+window.DarkisDelivery={open,group,image,ftFee}
 })()
 
